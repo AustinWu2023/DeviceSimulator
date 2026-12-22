@@ -29,6 +29,6 @@
 | MQTT Broker | `/mqtt-brokers` | 管理要發送的 MQTT Broker，查看連線狀態與錯誤原因 |
 | ITRI | `/itri-devices` | 新增、編輯、刪除設備，生產控制、警報與發送開關，搜尋、篩選、批次操作 |
 | 電流環 | `/power-analyzers` | 新增、編輯、刪除電流環，切換運轉 / 待機 / 停機與發送開關 |
-| CNC | `/cncs` | 新增、編輯、刪除 FANUC、Mazak、SINUMERIK，切換加工狀態、觸發警報、RUN / STOP 與發送開關 |
-| PLC | `/plcs` | 新增、編輯、刪除 PLC 與點位，查看點位目前的值，切換 RUN / STOP 與發送開關；類別為通用或 SIMATIC S7 |
+| CNC | `/cncs` | 新增、編輯、刪除 FANUC、Mazak、SINUMERIK、三菱 M80 / M800，切換加工狀態、觸發警報、RUN / STOP 與發送開關 |
+| PLC | `/plcs` | 新增、編輯、刪除 PLC 與點位，查看點位目前的值，切換 RUN / STOP 與發送開關；類別為通用、SIMATIC S7、三菱 MELSEC 或歐姆龍 SYSMAC |
 | API 文件 | `/swagger` | REST API 的 Swagger 文件 |

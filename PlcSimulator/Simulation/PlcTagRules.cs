@@ -21,6 +21,18 @@ public static partial class PlcTagRules
     [GeneratedRegex(@"^%?(?:[IQM]|DB[1-9][0-9]{0,4}\.DBX)[0-9]{1,5}(?<bit>\.[0-7])$|^%?(?:[IQM]|DB[1-9][0-9]{0,4}\.DB)(?<size>[BWD])[0-9]{1,5}$")]
     private static partial Regex S7Address();
 
+    // MELSEC 裝置：X、Y、B、W、SB、SW 為十六進位（FX 的 X、Y 為八進位，同樣符合），其他為十進位；字裝置可加上位元 0～F
+    [GeneratedRegex(@"^(?:(?<bit>(?:X|Y|B|SB)[0-9A-F]{1,5}|(?:M|L|F|V|S|SM)[0-9]{1,8})|(?:(?:D|R|ZR|SD)[0-9]{1,8}|S?W[0-9A-F]{1,5})(?<bit>\.[0-9A-F])?)$")]
+    private static partial Regex MelsecDevice();
+
+    // SYSMAC 位址，開頭的 % 可省略：CIO（可省略）、W、H、A、D、E（可指定區塊，例：E0_100）加上字編號，可加上位元 00～15
+    [GeneratedRegex(@"^%?(?:CIO ?|[WHAD]|E(?:[0-9A-F]{1,2}_)?)?[0-9]{1,5}(?<bit>\.(?:0?[0-9]|1[0-5]))?$")]
+    private static partial Regex SysmacAddress();
+
+    /// <summary>此類別是否檢查位址格式</summary>
+    public static bool ChecksAddress(PlcCategory category) =>
+        category is PlcCategory.Fanuc or PlcCategory.S7 or PlcCategory.Melsec or PlcCategory.Sysmac;
+
     /// <summary>此型別可以使用的變化方式，不含連動（連動的型別由 CNC 資料決定）</summary>
     public static IReadOnlyList<PlcTagMode> ModesOf(PlcDataType type) => type switch
     {
@@ -98,6 +110,18 @@ public static partial class PlcTagRules
                     _ => ("D", "MD20、DB1.DBD4")
                 };
                 return size == expected ? null : $"的型別 {tag.DataType} 與位址「{tag.Address}」的寬度不符，例：{example}";
+
+            case PlcCategory.Melsec:
+                if (MelsecDevice().Match(tag.Address) is not { Success: true } melsec)
+                    return $"的位址「{tag.Address}」不是 MELSEC 裝置，例：M0、X1A、D100、D100.F";
+                if (melsec.Groups["bit"].Success == isBool) return null;
+                return isBool ? "是 Bool，請使用位元裝置或指定位元 0～F，例：M0、D100.0" : "不是 Bool，請使用字裝置，例：D100、W1A";
+
+            case PlcCategory.Sysmac:
+                if (SysmacAddress().Match(tag.Address) is not { Success: true } sysmac)
+                    return $"的位址「{tag.Address}」不是 SYSMAC 位址，例：0.00、W0.00、D100、E0_100";
+                if (sysmac.Groups["bit"].Success == isBool) return null;
+                return isBool ? $"是 Bool，位址要指定位元 00～15，例：{tag.Address}.00" : "不是 Bool，位址不可指定位元";
 
             default:
                 return null;

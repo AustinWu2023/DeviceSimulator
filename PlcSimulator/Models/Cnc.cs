@@ -16,7 +16,16 @@ public enum PlcCategory
     Sinumerik,
 
     /// <summary>Siemens SIMATIC S7（PLC）：檢查 S7 位址格式，例：M0.0、DB1.DBW2</summary>
-    S7
+    S7,
+
+    /// <summary>三菱 M80 / M800（CNC）：點位可以連動內建的 CNC 加工循環，不檢查位址格式</summary>
+    MitsubishiCnc,
+
+    /// <summary>三菱 MELSEC（PLC）：檢查裝置格式，例：M0、X1A、D100、D100.F</summary>
+    Melsec,
+
+    /// <summary>歐姆龍 SYSMAC（PLC）：檢查位址格式，例：W0.00、D100</summary>
+    Sysmac
 }
 
 /// <summary>CNC 的加工狀態</summary>
@@ -119,7 +128,7 @@ public enum CncSignal
     /// <summary>警報狀態文字（MTConnect）：NORMAL、FAULT</summary>
     Condition,
 
-    /// <summary>警報類別，例：SP、OT（FANUC）、A、C（Mazak）；沒有警報時為空字串</summary>
+    /// <summary>警報類別，例：SP、OT（FANUC）、A、C（Mazak）、NC（SINUMERIK）、M01、S03（三菱）；沒有警報時為空字串</summary>
     AlarmType,
 
     /// <summary>程式狀態代號（SINUMERIK progStatus）：2 停止、3 執行中、5 中止</summary>

@@ -63,9 +63,40 @@ public sealed class PlcManager : IBrokerUsage
         new("ProductCode", "DB1.DBB10", PlcDataType.String, PlcTagMode.Fixed, "A-01")
     ];
 
+    /// <summary>新增三菱 MELSEC 時的範例點位；X、Y 的編號在八進位（FX）與十六進位（Q、iQ-R）的機種都有效</summary>
+    private static readonly IReadOnlyList<PlcTag> MelsecTags =
+    [
+        new("Ready", "M0", PlcDataType.Bool, PlcTagMode.Fixed, "true"),
+        new("Heartbeat", "M1", PlcDataType.Bool, PlcTagMode.Toggle, "false"),
+        new("StartButton", "X0", PlcDataType.Bool, PlcTagMode.Fixed, "false"),
+        new("MotorOn", "Y10", PlcDataType.Bool, PlcTagMode.Fixed, "true"),
+        new("Count", "D100", PlcDataType.Int32, PlcTagMode.Increment, "0", 0, 999999, 1),
+        new("Temperature", "D102", PlcDataType.Real, PlcTagMode.Random, "0", 20, 30),
+        new("MotorSpeed", "D104", PlcDataType.Int16, PlcTagMode.Random, "0", 1480, 1500),
+        new("ProductCode", "D110", PlcDataType.String, PlcTagMode.Fixed, "A-01")
+    ];
+
+    /// <summary>新增歐姆龍 SYSMAC 時的範例點位</summary>
+    private static readonly IReadOnlyList<PlcTag> SysmacTags =
+    [
+        new("Ready", "W0.00", PlcDataType.Bool, PlcTagMode.Fixed, "true"),
+        new("Heartbeat", "W0.01", PlcDataType.Bool, PlcTagMode.Toggle, "false"),
+        new("StartButton", "0.00", PlcDataType.Bool, PlcTagMode.Fixed, "false"),
+        new("MotorOn", "1.00", PlcDataType.Bool, PlcTagMode.Fixed, "true"),
+        new("Count", "D100", PlcDataType.Int32, PlcTagMode.Increment, "0", 0, 999999, 1),
+        new("Temperature", "D102", PlcDataType.Real, PlcTagMode.Random, "0", 20, 30),
+        new("MotorSpeed", "D104", PlcDataType.Int16, PlcTagMode.Random, "0", 1480, 1500),
+        new("ProductCode", "D110", PlcDataType.String, PlcTagMode.Fixed, "A-01")
+    ];
+
     /// <summary>此類別的範例點位</summary>
-    public static IReadOnlyList<PlcTag> DefaultTagsOf(PlcCategory category) =>
-        category == PlcCategory.S7 ? S7Tags : CncProfile.Of(category)?.Tags ?? DefaultTags;
+    public static IReadOnlyList<PlcTag> DefaultTagsOf(PlcCategory category) => category switch
+    {
+        PlcCategory.S7 => S7Tags,
+        PlcCategory.Melsec => MelsecTags,
+        PlcCategory.Sysmac => SysmacTags,
+        _ => CncProfile.Of(category)?.Tags ?? DefaultTags
+    };
 
     private readonly object _gate = new();
     private readonly List<Plc> _plcs = [];

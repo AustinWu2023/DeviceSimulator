@@ -43,7 +43,7 @@ public enum PlcTagMode
 /// 也直接用於存檔，新增欄位時要給預設值，讓舊的存檔仍能讀取。
 /// </summary>
 /// <param name="Name">名稱，同一台 PLC 內不可重複</param>
-/// <param name="Address">位址，可留空。只是標示，不影響行為（例：D100、DB1.DBW0）；FANUC 會檢查 PMC 位址格式</param>
+/// <param name="Address">位址，可留空。只是標示，不影響行為（例：D100、DB1.DBW0）；FANUC、S7、MELSEC、SYSMAC 會檢查各自的位址格式</param>
 /// <param name="InitialValue">固定值或起始值，Random 與 Linked 不使用。Bool 為 true / false</param>
 /// <param name="Min">下限，用於數值型別的 Increment 與 Random</param>
 /// <param name="Max">上限，用於數值型別的 Increment 與 Random</param>

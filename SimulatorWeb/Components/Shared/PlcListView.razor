@@ -205,6 +205,9 @@
                         PlcCategory.Mazak => "「連動」的點位隨加工狀態一起變化；範例為 MTConnect 名稱，Xpos 是工件座標、Xabs 是機械座標",
                         PlcCategory.Sinumerik => "「連動」的點位隨加工狀態一起變化；範例為 NC 變數名稱，actToolEdgeCenterPos 是工件座標、actToolBasePos 是機械座標",
                         PlcCategory.S7 => "每個發送間隔變化一次；位址為 S7 格式（例：M0.0、DB1.DBW2），可留空",
+                        PlcCategory.MitsubishiCnc => "「連動」的點位隨加工狀態一起變化；WorkX 是工件座標、MachineX 是機械座標",
+                        PlcCategory.Melsec => "每個發送間隔變化一次；位址為 MELSEC 裝置（例：M0、D100、D100.F），可留空",
+                        PlcCategory.Sysmac => "每個發送間隔變化一次；位址為 SYSMAC 格式（例：W0.00、D100），NJ / NX 使用變數名稱時可留空",
                         _ => "每個發送間隔變化一次；位址只是標示，可留空"
                     })
                 </span>
@@ -346,7 +349,7 @@
         }
     }
 
-    /// <summary>true 列出 CNC（FANUC、Mazak、SINUMERIK），false 列出 PLC（通用、SIMATIC S7）</summary>
+    /// <summary>true 列出 CNC 類別，false 列出 PLC 類別</summary>
     [Parameter, EditorRequired] public bool Cnc { get; set; }
 
     private string Kind => Cnc ? "CNC" : "PLC";

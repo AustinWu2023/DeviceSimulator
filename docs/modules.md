@@ -6,7 +6,7 @@
 
 | | ITRI 設備 | 電流環 | PLC |
 |---|---|---|---|
-| 模擬對象 | 工研院 CNC 模組 | Finder 電表 | 自訂點位的 PLC，不限廠牌；另有 SIMATIC S7，以及 CNC 類別 FANUC、Mazak、SINUMERIK |
+| 模擬對象 | 工研院 CNC 模組 | Finder 電表 | 自訂點位的 PLC，不限廠牌；另有 SIMATIC S7、三菱 MELSEC、歐姆龍 SYSMAC，以及 CNC 類別 FANUC、Mazak、SINUMERIK、三菱 M80 / M800 |
 | 專案資料夾 | `ItriCncSimulator/` | `EnergyMeterSimulator/` | `PlcSimulator/` |
 | 註冊方法 | `AddItriCncSimulator()` | `AddEnergyMeterSimulator()` | `AddPlcSimulator()` |
 | 業務規則 | `Simulation/Device.cs` | `Simulation/EnergyMeter.cs`、`Simulation/MachineLoad.cs` | `Simulation/Plc.cs`、`Simulation/PlcTagRules.cs`、`Simulation/CncMachine.cs`、`Simulation/CncProfile.cs` |
@@ -32,7 +32,7 @@
 | 新增 ITRI 的 MQTT 欄位 | `Models/ITRI/Controller.cs`、`Device.BuildPayload`、`TopicMessageBuilder` |
 | 調整電流環的加工循環、功率因數、電壓 | `EnergyMeterSimulator/Simulation/MachineLoad.cs` |
 | 新增電流環的 MQTT 欄位 | `Models/FinderPayload.cs`、`EnergyMeter.TakeDueMessage` |
-| 調整 S7 的位址格式或範例點位 | `PlcSimulator/Simulation/PlcTagRules.cs`（位址格式）、`PlcManager.cs` 的 `S7Tags`（範例點位） |
+| 新增 PLC 廠牌，或調整 S7、MELSEC、SYSMAC 的位址格式、範例點位 | `PlcSimulator/Simulation/PlcTagRules.cs`（位址格式）、`PlcManager.cs` 的 `S7Tags`、`MelsecTags`、`SysmacTags`（範例點位）；新增廠牌時另外修改 `Models/Cnc.cs` 的 `PlcCategory`，以及 `StatusDisplay.cs`、`PlcListView.razor` 的文字 |
 | 新增 PLC 點位的型別或變化方式 | `Models/PlcTag.cs`、`Simulation/PlcTagRules.cs`，以及 `StatusDisplay.cs` 的文字 |
 | 新增 CNC 廠牌，或調整現有廠牌的狀態文字、警報、範例點位 | `PlcSimulator/Simulation/CncProfile.cs`、`Models/Cnc.cs` 的 `PlcCategory`，以及 `StatusDisplay.cs`、`PlcListView.razor` 的文字 |
 | 調整 CNC 的加工循環，或新增可連動的資料 | `PlcSimulator/Simulation/CncMachine.cs`、`Models/Cnc.cs` 的 `CncSignal`，以及 `StatusDisplay.cs` 的文字與 [api.md](api.md) |

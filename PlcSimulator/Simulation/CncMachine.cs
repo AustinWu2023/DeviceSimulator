@@ -97,8 +97,9 @@ public sealed class CncMachine(PlcCategory category)
     {
         var (segment, position) = Locate();
         var machining = State == CncState.Machining;
+        var servoOff = State == CncState.EmergencyStop || ActiveAlarm is { ServoOff: true };
         var spinning = machining || State == CncState.FeedHold;
-        var inCycle = spinning || (State == CncState.Alarm && _cycleSeconds > 0);
+        var inCycle = spinning || (State == CncState.Alarm && _cycleSeconds > 0 && !servoOff);
         // 程式停在中途，尚未重置
         var interrupted = State == CncState.FeedHold || (State is CncState.Alarm or CncState.EmergencyStop && _cycleSeconds > 0);
         return signal switch
@@ -106,7 +107,7 @@ public sealed class CncMachine(PlcCategory category)
             CncSignal.AutoOperation => inCycle,
             CncSignal.CycleStart => machining,
             CncSignal.FeedHold => State == CncState.FeedHold,
-            CncSignal.ServoReady => State != CncState.EmergencyStop,
+            CncSignal.ServoReady => !servoOff,
             CncSignal.Alarm => ActiveAlarm is not null,
             CncSignal.EmergencyStop => State != CncState.EmergencyStop,
             CncSignal.RunStatus => State switch

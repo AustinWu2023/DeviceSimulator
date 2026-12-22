@@ -9,7 +9,7 @@ namespace PlcSimulator.Simulation;
 public sealed record CncProfile
 {
     /// <summary>可以連動 CNC 資料的類別，用於錯誤訊息</summary>
-    public const string SupportedNames = "FANUC、Mazak 與 SINUMERIK";
+    public const string SupportedNames = "FANUC、Mazak、SINUMERIK 與三菱 M80 / M800";
 
     public required string ProgramName { get; init; }
 
@@ -45,6 +45,7 @@ public sealed record CncProfile
         PlcCategory.Fanuc => Fanuc,
         PlcCategory.Mazak => Mazak,
         PlcCategory.Sinumerik => Sinumerik,
+        PlcCategory.MitsubishiCnc => Mitsubishi,
         _ => null
     };
 
@@ -189,6 +190,56 @@ public sealed record CncProfile
             Linked("chanAlarm", CncSignal.ChannelAlarm),
             Linked("textIndex", CncSignal.AlarmNumber),
             Linked("alarmText", CncSignal.AlarmMessage)
+        ]
+    };
+
+    /// <summary>
+    /// 訊號名稱與位址取自原廠 PLC 介面手冊 IB-1501272，運轉狀態文字取自操作手冊 IB-1501274，警報取自警報手冊 IB-1501279。
+    /// OP、STL、SPL、SA 為第 1 系統的位址。主軸轉速的暫存器（R6506）存的是 1000 倍的值，與這裡的 rpm 不同，因此不標位址。
+    /// 警報訊號依種類分成 AL1～AL5，這裡的 Alarm 是任一警報，也不標位址
+    /// </summary>
+    private static readonly CncProfile Mitsubishi = new()
+    {
+        ProgramName = "1001",
+        Alarms =
+        [
+            new("M01 0007", 7, "M01", "S/W stroke end axis exists"),
+            new("M01 0006", 6, "M01", "H/W stroke end axis exists"),
+            new("P33", 33, "P", "Format error"),
+            new("S03 0052", 52, "S03", "Servo alarm: NR (Excessive error 1)") { ServoOff = true }
+        ],
+        EmergencyStopAlarm = new("EMG", 0, "EMG", "Emergency stop EXIN"),
+        AutoMode = "MEMORY",
+        Active = "AUT",
+        FeedHold = "HLD",
+        Stopped = "BST",
+        EmergencyStop = "EMG",
+        Ready = "RDY",
+        Tags =
+        [
+            Linked("RunStatus", CncSignal.RunStatus),
+            Linked("SpindleSpeed", CncSignal.SpindleSpeed),
+            Linked("SpindleLoad", CncSignal.SpindleLoad),
+            Linked("FeedRate", CncSignal.FeedRate),
+            Linked("WorkX", CncSignal.AbsoluteX),
+            Linked("WorkY", CncSignal.AbsoluteY),
+            Linked("WorkZ", CncSignal.AbsoluteZ),
+            Linked("PartCount", CncSignal.PartCount, "R606"),
+            Linked("MachineX", CncSignal.MachineX),
+            Linked("MachineY", CncSignal.MachineY),
+            Linked("MachineZ", CncSignal.MachineZ),
+            Linked("ProgramName", CncSignal.ProgramName),
+            Linked("ToolNumber", CncSignal.ToolNumber, "R536"),
+            Linked("CycleTime", CncSignal.CycleTime),
+            Linked("OperationTime", CncSignal.OperationTime),
+            Linked("OP", CncSignal.AutoOperation, "XC12"),
+            Linked("STL", CncSignal.CycleStart, "XC13"),
+            Linked("SPL", CncSignal.FeedHold, "XC14"),
+            Linked("SA", CncSignal.ServoReady, "XC11"),
+            Linked("Alarm", CncSignal.Alarm),
+            Linked("AlarmType", CncSignal.AlarmType),
+            Linked("AlarmNumber", CncSignal.AlarmNumber),
+            Linked("AlarmMessage", CncSignal.AlarmMessage)
         ]
     };
 
