@@ -4,21 +4,23 @@
 
 ## 目前的模組
 
-| | ITRI 設備 | 電流環 |
-|---|---|---|
-| 模擬對象 | 工研院 CNC 模組 | Finder 電表 |
-| 專案資料夾 | `ItriCncSimulator/` | `EnergyMeterSimulator/` |
-| 註冊方法 | `AddItriCncSimulator()` | `AddEnergyMeterSimulator()` |
-| 業務規則 | `Simulation/Device.cs` | `Simulation/EnergyMeter.cs`、`Simulation/MachineLoad.cs` |
-| 管理頁 | `/itri-devices`（`ItriDevices.razor`） | `/power-analyzers`（`EnergyMeters.razor`，舊網址 `/current-loops` 會轉址） |
-| API | `/api/devices` | `/api/power-analyzers`（舊網址 `/api/current-loops` 由 `Program.cs` 改寫過來） |
-| MQTT 訊息 | 每次 11 個 Topic | 每次一則 JSON |
-| 存檔 | `data/devices/` | `data/current-loops.json` |
-| 測試 | `tests/ItriCncSimulator.Tests` | `tests/EnergyMeterSimulator.Tests` |
+| | ITRI 設備 | 電流環 | PLC |
+|---|---|---|---|
+| 模擬對象 | 工研院 CNC 模組 | Finder 電表 | 自訂點位的 PLC，不限廠牌 |
+| 專案資料夾 | `ItriCncSimulator/` | `EnergyMeterSimulator/` | `PlcSimulator/` |
+| 註冊方法 | `AddItriCncSimulator()` | `AddEnergyMeterSimulator()` | `AddPlcSimulator()` |
+| 業務規則 | `Simulation/Device.cs` | `Simulation/EnergyMeter.cs`、`Simulation/MachineLoad.cs` | `Simulation/Plc.cs`、`Simulation/PlcTagRules.cs` |
+| 管理頁 | `/itri-devices`（`ItriDevices.razor`） | `/power-analyzers`（`EnergyMeters.razor`，舊網址 `/current-loops` 會轉址） | `/plcs`（`Plcs.razor`） |
+| API | `/api/devices` | `/api/power-analyzers`（舊網址 `/api/current-loops` 由 `Program.cs` 改寫過來） | `/api/plcs` |
+| MQTT 訊息 | 每次 11 個 Topic | 每次一則 JSON | 每次一則 JSON |
+| 存檔 | `data/devices/` | `data/current-loops.json` | `data/plcs.json` |
+| 測試 | `tests/ItriCncSimulator.Tests` | `tests/EnergyMeterSimulator.Tests` | `tests/PlcSimulator.Tests` |
 
 電流環在程式內部稱為 `EnergyMeter`，對外的 API 與設定沿用 `CurrentLoop`（原因見 [architecture.md](architecture.md)）。
 
-兩個模組**互不相依**，只共用 `MqttBrokerManagement`（MQTT 連線），再由 `SimulatorWeb` 組合成同一個網站：
+各模組**互不相依**，只共用 `MqttBrokerManagement`（MQTT 連線），再由 `SimulatorWeb` 組合成同一個網站：
+
+圖中尚未畫出 PLC，它的接法與另外兩個模組相同。
 
 ![模組關係：SimulatorWeb 註冊並操作 ItriCncSimulator 與 EnergyMeterSimulator，兩者都透過共用的 MqttBrokerManagement 發送到 MQTT Broker；新模組以相同方式接上](images/modules.png)
 
@@ -26,12 +28,13 @@
 
 | 想做的事 | 改哪裡 |
 |---|---|
-| 多一台設備或一個電流環 | **不用改程式**，在網頁上新增 |
+| 多一台設備、電流環或 PLC，或調整 PLC 的點位 | **不用改程式**，在網頁上新增 |
 | 暫時不要某台設備的資料 | **不用改程式**，在網頁上關閉「發送」 |
 | 新增或修改 ITRI 的警報種類 | `ItriCncSimulator/Models/AlarmType.cs` 的 `All`，畫面會自動列出；另外更新 `DeviceContracts.cs` 的欄位說明與 [api.md](api.md) |
 | 新增 ITRI 的 MQTT 欄位 | `Models/ITRI/Controller.cs`、`Device.BuildPayload`、`TopicMessageBuilder` |
 | 調整電流環的加工循環、功率因數、電壓 | `EnergyMeterSimulator/Simulation/MachineLoad.cs` |
 | 新增電流環的 MQTT 欄位 | `Models/FinderPayload.cs`、`EnergyMeter.TakeDueMessage` |
+| 新增 PLC 點位的型別或變化方式 | `Models/PlcTag.cs`、`Simulation/PlcTagRules.cs`，以及 `StatusDisplay.cs` 的文字 |
 | 新增一種設備（例如磅秤、沖壓機） | [新增模組](#新增模組) |
 | 不再需要某一種設備 | [移除模組](#移除模組) |
 
@@ -79,12 +82,12 @@ COPY ./ScaleSimulator/ScaleSimulator.csproj ./ScaleSimulator/
 | `Components/_Imports.razor` | 新模組的 `@using` |
 | `Components/Pages/Scales.razor` | 管理頁 |
 | `Components/Layout/MainLayout.razor` | 選單項目 |
-| `Components/Pages/Dashboard.razor` | 頁籤、KPI 與卡片。目前的判斷只有兩個頁籤（`ShowMeters`），加第三個時要改成依 `Tab` 的值判斷 |
+| `Components/Pages/Dashboard.razor` | 頁籤、KPI 與卡片。依 `Tab` 的值判斷（參考 `ShowPlcs`），並更新 `ShowItri` |
 | `Endpoints/Scales/` | REST API，用自己的 `Group` |
 | `Endpoints/StatusEndpoint.cs` | 設備總數 |
 | `Components/Shared/StatusDisplay.cs` | 狀態的文字與圖示 |
 | `wwwroot/app.css` | 需要時才加樣式 |
-| MQTT 連線使用中的提示 | 文字寫的是「設備或電流環」，要加上新的種類：`Components/Pages/MqttBrokers.razor`、`Endpoints/Brokers/BrokerEndpoints.cs`，以及 `MqttBrokerManagement/MqttBrokerManager.cs`（`BrokerTests.cs` 會檢查這段文字） |
+| MQTT 連線使用中的提示 | 文字寫的是「設備、電流環或 PLC」，要加上新的種類：`Components/Pages/MqttBrokers.razor`、`Endpoints/Brokers/BrokerEndpoints.cs`，以及 `MqttBrokerManagement/MqttBrokerManager.cs`（`BrokerTests.cs`、`BrokerApiTests.cs` 會檢查這段文字） |
 
 ### 4. 測試與文件
 
@@ -109,7 +112,7 @@ COPY ./ScaleSimulator/ScaleSimulator.csproj ./ScaleSimulator/
    ```
 
 2. 依下面的清單修改 `SimulatorWeb/` 與 `Dockerfile`。
-3. MQTT 連線使用中的提示寫的是「設備或電流環」，一併修改（檔案見[接上網站](#3-接上網站simulatorweb)）。
+3. MQTT 連線使用中的提示寫的是「設備、電流環或 PLC」，一併修改（檔案見[接上網站](#3-接上網站simulatorweb)）。
 4. 建置。漏改的程式碼會出現編譯錯誤，照著錯誤訊息補完即可。
 5. 更新[文件清單](#要一起更新的文件)。
 
@@ -131,6 +134,22 @@ COPY ./ScaleSimulator/ScaleSimulator.csproj ./ScaleSimulator/
 | `tests/SimulatorWeb.Tests/` | `CurrentLoopApiTests.cs`，以及其他檔案中用到 `power-analyzers` 的部分 |
 | `Endpoints/StatusEndpoint.cs` | `EnergyMeterManager` 與 `CurrentLoopCount` |
 | `wwwroot/app.css`、`app.js` | 「電流曲線」與「電流環」的樣式、讀值提示（不移除也不影響執行） |
+
+### 移除 PLC
+
+| 檔案 | 要移除什麼 |
+|---|---|
+| `Dockerfile` | `PlcSimulator` 的 `COPY` |
+| `SimulatorWeb/Program.cs` | `using PlcSimulator`、`AddPlcSimulator()`、Swagger 說明文字 |
+| `Components/_Imports.razor` | 三行 `PlcSimulator.*` |
+| `Components/Layout/MainLayout.razor` | 「PLC」選單 |
+| `Components/Pages/Plcs.razor` | 整個檔案 |
+| `Components/Pages/Dashboard.razor` | `PlcManager` 注入、頁籤、`ShowPlcs` 的區塊、`_plc` 開頭的欄位 |
+| `Components/Shared/StatusDisplay.cs` | `Plc` 開頭的方法與 `PlcTagMode` 的方法 |
+| `Endpoints/Plcs/` | 整個資料夾 |
+| `Endpoints/StatusEndpoint.cs` | `PlcManager` 與 `PlcCount` |
+| `tests/SimulatorWeb.Tests/` | `PlcApiTests.cs`，以及其他檔案中用到 `plcs` 的部分 |
+| `wwwroot/app.css` | 「PLC 點位編輯」的樣式（不移除也不影響執行） |
 
 ### 移除 ITRI 設備
 

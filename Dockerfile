@@ -6,6 +6,7 @@ WORKDIR /src
 COPY ./SimulatorWeb/SimulatorWeb.csproj ./SimulatorWeb/
 COPY ./ItriCncSimulator/ItriCncSimulator.csproj ./ItriCncSimulator/
 COPY ./EnergyMeterSimulator/EnergyMeterSimulator.csproj ./EnergyMeterSimulator/
+COPY ./PlcSimulator/PlcSimulator.csproj ./PlcSimulator/
 COPY ./MqttBrokerManagement/MqttBrokerManagement.csproj ./MqttBrokerManagement/
 # 如果有 NuGet.Config 或 Directory.Packages.props 也建議一起 COPY
 # COPY ./NuGet.Config ./

@@ -17,6 +17,7 @@
     <ProjectReference Include="..\EnergyMeterSimulator\EnergyMeterSimulator.csproj" />
     <ProjectReference Include="..\ItriCncSimulator\ItriCncSimulator.csproj" />
     <ProjectReference Include="..\MqttBrokerManagement\MqttBrokerManagement.csproj" />
+    <ProjectReference Include="..\PlcSimulator\PlcSimulator.csproj" />
   </ItemGroup>
 
 </Project>

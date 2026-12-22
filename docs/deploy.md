@@ -22,7 +22,7 @@
 3. 下列動作必須先取得使用者同意：安裝軟體、使用 `sudo` 或系統管理員權限、停止或刪除不屬於本服務的容器或程式、修改專案內的檔案。
 4. 禁止刪除資料：不可執行 `docker compose down -v`、`docker volume rm`、`docker volume prune`、`docker system prune`。
 5. 不可在對話或回報中顯示 `SimulatorWeb/envs/*.env` 與 `brokers.json` 的帳號密碼，也不要執行會印出它們的指令（例如 `docker compose config`，或沒有用 `--format` 限定欄位的 `docker inspect`）。
-6. 不可自行新增設備或電流環，也不可開始生產或切換用電狀態，這會把模擬資料送到共用的 MQTT Broker。
+6. 不可自行新增設備、電流環或 PLC，也不可開始生產或切換用電狀態、RUN / STOP，這會把模擬資料送到共用的 MQTT Broker。
 7. 不可 commit 或 push。
 8. 需要登入或輸入密碼時，請使用者自己操作。
 9. 無法解決時停下來，回報失敗的步驟、完整錯誤訊息與已嘗試的方法，不要回報成功。
@@ -38,7 +38,7 @@
 | compose 專案名稱 | `mockcnc-dev` |
 | 設定檔 | `SimulatorWeb/envs/dev.env` |
 
-> **為什麼名稱還是 `mockcnc`**：專案原名 MockCncServer，改名為 DeviceSimulator 後，Docker 的映像、容器、compose 專案與 volume 刻意沿用舊名稱。改掉 compose 專案或 volume 名稱會建立新的空 volume，已部署環境的設備、電流環與 MQTT 連線設定會像是消失了，**請勿自行更改**。
+> **為什麼名稱還是 `mockcnc`**：專案原名 MockCncServer，改名為 DeviceSimulator 後，Docker 的映像、容器、compose 專案與 volume 刻意沿用舊名稱。改掉 compose 專案或 volume 名稱會建立新的空 volume，已部署環境的設備、電流環、PLC 與 MQTT 連線設定會像是消失了，**請勿自行更改**。
 
 > **Windows**：請使用 PowerShell。如果用的是 Git Bash，先執行 `export MSYS_NO_PATHCONV=1`，否則 `/app/data` 這類路徑會被改掉。
 
@@ -133,7 +133,7 @@ Windows PowerShell 請改用 `curl.exe`。預期回傳 JSON，且 `brokersConnec
 docker exec mockcnc-dev ls -ld /app/data
 ```
 
-**4. 網頁可以開啟**：用瀏覽器開 <http://localhost:9200>，看到「戰情看板」。更新版本時，到 ITRI 頁與電流環頁確認原本的設備與電流環都還在。
+**4. 網頁可以開啟**：用瀏覽器開 <http://localhost:9200>，看到「戰情看板」。更新版本時，到 ITRI 頁、電流環頁與 PLC 頁確認原本的設備、電流環與 PLC 都還在。
 
 其他電腦請用 `http://<這台機器的 IP>:9200` 開啟；連不上時檢查防火牆是否允許該 port。此服務沒有登入機制，請只在內部網路使用。
 

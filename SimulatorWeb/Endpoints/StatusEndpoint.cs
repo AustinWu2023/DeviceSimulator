@@ -5,6 +5,7 @@ using MqttBrokerManagement;
 using ItriCncSimulator.Models;
 using ItriCncSimulator.Options;
 using ItriCncSimulator.Simulation;
+using PlcSimulator.Simulation;
 
 namespace SimulatorWeb.Endpoints;
 
@@ -16,6 +17,7 @@ namespace SimulatorWeb.Endpoints;
 /// <param name="DeviceCount">ITRI 設備總數</param>
 /// <param name="RunningCount">生產中的 ITRI 設備數</param>
 /// <param name="CurrentLoopCount">電流環總數</param>
+/// <param name="PlcCount">PLC 總數</param>
 public sealed record StatusResponse(
     int BrokersConnected,
     int BrokersTotal,
@@ -23,7 +25,8 @@ public sealed record StatusResponse(
     double DefaultIntervalSeconds,
     int DeviceCount,
     int RunningCount,
-    int CurrentLoopCount);
+    int CurrentLoopCount,
+    int PlcCount);
 
 /// <summary>MQTT 連線狀態</summary>
 /// <param name="Id">連線 Id</param>
@@ -37,6 +40,7 @@ public sealed class StatusEndpoint(
     MqttBrokerManager brokers,
     DeviceManager devices,
     EnergyMeterManager meters,
+    PlcManager plcs,
     IOptions<WorkerOptions> worker) : EndpointWithoutRequest<StatusResponse>
 {
     public override void Configure()
@@ -61,6 +65,7 @@ public sealed class StatusEndpoint(
             worker.Value.IntervalMs / 1000.0,
             all.Count,
             all.Count(d => d.State == ProductionState.Running),
-            meters.GetAll().Count), ct);
+            meters.GetAll().Count,
+            plcs.GetAll().Count), ct);
     }
 }

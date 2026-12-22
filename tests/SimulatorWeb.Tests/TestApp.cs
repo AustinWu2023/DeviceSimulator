@@ -36,10 +36,12 @@ internal sealed class TestApp : WebApplicationFactory<Program>
         builder.UseSetting("MQTT:BaseTopicPrefix", "test/line1");
         builder.UseSetting("Worker:IntervalMs", "2000");
         builder.UseSetting("CurrentLoop:IntervalMs", "4000");
+        builder.UseSetting("Plc:IntervalMs", "5000");
         builder.UseSetting("Storage:BrokersFile", Path.Combine(_dataDirectory, "brokers.json"));
         builder.UseSetting("Storage:DevicesDirectory", Path.Combine(_dataDirectory, "devices"));
         builder.UseSetting("Storage:DevicesFile", Path.Combine(_dataDirectory, "devices.json"));
         builder.UseSetting("Storage:CurrentLoopsFile", Path.Combine(_dataDirectory, "current-loops.json"));
+        builder.UseSetting("Storage:PlcsFile", Path.Combine(_dataDirectory, "plcs.json"));
 
         builder.ConfigureTestServices(services =>
         {

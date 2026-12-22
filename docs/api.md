@@ -11,7 +11,7 @@
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
-| GET | `/api/status` | 各 MQTT 連線狀態、ITRI 設備總數與生產中台數、電流環總數（`currentLoopCount`）、新增 ITRI 設備的預設發送間隔 |
+| GET | `/api/status` | 各 MQTT 連線狀態、ITRI 設備總數與生產中台數、電流環總數（`currentLoopCount`）、PLC 總數（`plcCount`）、新增 ITRI 設備的預設發送間隔 |
 
 ### ITRI 設備
 
@@ -83,17 +83,53 @@
 | `reversed` | 是否反接，預設 false |
 | `initialEnergy` | 起始累計用電量（kWh），預設 0，只有新增時可設定 |
 
+### PLC
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| GET | `/api/plcs` | 列出所有 PLC |
+| GET | `/api/plcs/{id}` | 取得單一 PLC（含點位目前的值 `values` 與最近一次發送的訊息 `lastMessage`） |
+| POST | `/api/plcs` | 新增 PLC，回 201 |
+| PUT | `/api/plcs/{id}` | 編輯 PLC（不帶的欄位維持原值；`tags` 有帶時會**整組取代**） |
+| DELETE | `/api/plcs/{id}` | 刪除 PLC，回 204 |
+| POST | `/api/plcs/{id}/run`、`/stop` | 切換為 RUN、STOP（STOP 時點位的值不再變化，仍持續發送） |
+| POST | `/api/plcs/{id}/disable`、`/enable` | 停止、開啟發送（模擬通訊中斷；RUN 中的點位仍會繼續變化） |
+
+新增 / 編輯的欄位（全部可省略）：
+
+| 欄位 | 說明 |
+|---|---|
+| `name` | PLC 名稱；新增時留空會自動命名為 `plc-xx` |
+| `brokerId` | MQTT 連線 Id，不帶則使用預設連線 |
+| `topicPrefix` | Topic 前綴；新增時不帶則由連線的預設前綴推算：在後面加上 `/plc` |
+| `intervalSeconds` | 發送間隔（秒），1～3600，預設 1；點位的值也是每個間隔變化一次 |
+| `tags` | 點位清單，1～200 個；新增時不帶則使用 4 個範例點位 |
+
+`tags` 每個點位的欄位：
+
+| 欄位 | 說明 |
+|---|---|
+| `name` | 必填，同一台 PLC 內不可重複 |
+| `address` | 位址，可省略，有填時不可重複。只是標示，不檢查廠牌格式（例：`D100`、`DB1.DBW0`） |
+| `dataType` | `Bool`、`Int16`（預設）、`Int32`、`Real`、`String` |
+| `mode` | `Fixed` 固定（預設）、`Increment` 遞增、`Random` 隨機、`Toggle` 切換。`Bool` 可用固定、切換、隨機；數值可用固定、遞增、隨機；`String` 只能固定 |
+| `initialValue` | 固定值或起始值，**一律用字串**，例：`"100"`、`"true"`；隨機時不使用 |
+| `min`、`max` | 數值遞增與隨機的上下限（包含），預設 0、100 |
+| `step` | 遞增量，預設 1，可為負數；超出上下限時從另一端重新開始 |
+
+編輯時，型別、變化方式與 `initialValue` 都沒變，且目前的值仍在上下限內的點位會保留目前的值，其他點位從起始值重新開始。
+
 ### MQTT 連線
 
 > 舊網址 `/api/brokers/...` 仍可呼叫，與 `/api/mqtt-brokers/...` 是同一組 API（伺服器內部改寫，不轉址），新的呼叫端請使用 `/api/mqtt-brokers`。回應欄位名稱不變。
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
-| GET | `/api/mqtt-brokers` | 列出所有 MQTT 連線（含連線狀態、使用中的設備與電流環總數 `deviceCount`，不含密碼） |
+| GET | `/api/mqtt-brokers` | 列出所有 MQTT 連線（含連線狀態、使用中的設備、電流環與 PLC 總數 `deviceCount`，不含密碼） |
 | GET | `/api/mqtt-brokers/{id}` | 取得單一 MQTT 連線 |
 | POST | `/api/mqtt-brokers` | 新增 MQTT 連線，新增後立即在背景連線 |
 | PUT | `/api/mqtt-brokers/{id}` | 編輯 MQTT 連線（不帶的欄位維持原值；不帶密碼維持原密碼，傳空字串代表清除） |
-| DELETE | `/api/mqtt-brokers/{id}` | 刪除 MQTT 連線（仍有 ITRI 設備或電流環使用時回 400） |
+| DELETE | `/api/mqtt-brokers/{id}` | 刪除 MQTT 連線（仍有 ITRI 設備、電流環或 PLC 使用時回 400） |
 
 欄位：`name`（不可重複）、`host`、`port`（預設 1883）、`username`、`password`、`useTls`、`allowUntrustedCertificate`（TLS 時不驗證伺服器憑證，自簽憑證用，預設 false）、`defaultTopicPrefix`。
 設定檔中的預設連線（Id 全為 0）不可透過 API 修改或刪除。
@@ -122,6 +158,11 @@ curl -X POST http://localhost:9200/api/power-analyzers \
   -H 'Content-Type: application/json' \
   -d '{"name":"meter-01","topicPrefix":"factory/line1/finder","intervalSeconds":3,"runningCurrent":10,"standbyCurrent":1.5}'
 curl -X POST http://localhost:9200/api/power-analyzers/{id}/run
+
+# 新增 PLC
+curl -X POST http://localhost:9200/api/plcs \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"plc-01","tags":[{"name":"Ready","address":"M0","dataType":"Bool","initialValue":"true"},{"name":"Count","address":"D100","dataType":"Int32","mode":"Increment","max":999999}]}'
 
 # 新增 MQTT 連線
 curl -X POST http://localhost:9200/api/mqtt-brokers \
@@ -205,4 +246,22 @@ mosquitto_sub -h <host> -p 1883 -u <帳號> -P <密碼> -t 'factory/line1/CNC-07
 | `frequence` | Hz | 頻率，欄位名稱刻意維持此拼法 |
 
 - 單位（mA、W、kWh）與 Finder 6M.Tx 的 Modbus 規格一致。
+- QoS 0，retain = false。
+
+### PLC
+
+每台 PLC 每次發送一則 JSON，包含所有點位，Topic 為 `{Topic 前綴}/{PLC 名稱}`，例：`factory/line1/plc/plc-01`。這是本專案自訂的格式，不是特定廠牌或閘道器的格式。
+
+```json
+{"ts":"2026-12-22T04:30:00.1234567+00:00","running":true,"tags":[{"name":"Ready","address":"M0","value":true},{"name":"Count","address":"D100","value":128},{"name":"Temperature","value":25.37}]}
+```
+
+| 欄位 | 說明 |
+|---|---|
+| `ts` | 取值時間（UTC，.NET round-trip 格式） |
+| `running` | true 為 RUN，false 為 STOP |
+| `tags[].name` | 點位名稱，順序與設定相同 |
+| `tags[].address` | 位址，沒有設定時不會有這個欄位 |
+| `tags[].value` | 依型別為布林、數字或字串 |
+
 - QoS 0，retain = false。

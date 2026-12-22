@@ -128,6 +128,7 @@ td .badge.alarm { margin-top: 4px; }
     background: var(--surface); border-radius: 14px; box-shadow: var(--shadow-lg);
     animation: pop-in .15s ease-out;
 }
+.modal.wide { width: min(980px, calc(100vw - 32px)); }
 .modal:focus { outline: none; }
 .modal-header { display: flex; justify-content: space-between; align-items: center; padding: 18px 20px 0; }
 .modal-header h2 { font-size: 1.1rem; }
@@ -143,6 +144,19 @@ td .badge.alarm { margin-top: 4px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .topic-preview-box { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px dashed var(--border-strong); }
 .topic-preview-box code { word-break: break-all; }
+
+/* PLC 點位編輯 */
+.tag-editor { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: .85rem; }
+.tag-editor-head { display: flex; align-items: baseline; gap: 10px; font-weight: 500; }
+.tag-editor .table-wrap { width: 100%; }
+.tag-editor table { width: 100%; border-collapse: collapse; }
+.tag-editor th { padding: 4px; text-align: left; color: var(--muted); font-size: .75rem; font-weight: 600; white-space: nowrap; }
+.tag-editor td { padding: 3px 4px; }
+.tag-editor input, .tag-editor select { width: 100%; }
+.tag-editor .tag-name { min-width: 130px; }
+.tag-editor .tag-address { min-width: 80px; }
+.tag-editor .tag-number { min-width: 84px; }
+.tag-editor select { min-width: 84px; }
 
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes pop-in { from { opacity: 0; transform: translate(-50%, -48%) scale(.98); } }
@@ -236,6 +250,9 @@ tr.detail > td { background: var(--surface-2); padding: 12px 16px 14px 56px !imp
 table.messages { border-collapse: collapse; font-size: .85rem; }
 table.messages td { padding: 3px 24px 3px 0; border: none; }
 .list-footer { margin: 12px 0 0; }
+table.tag-values th { padding: 3px 24px 3px 0; border: none; background: none; }
+.last-message { margin-top: 12px; }
+.message-json { overflow-wrap: anywhere; }
 
 /* 發送開關 */
 .switch { gap: 8px; min-height: 28px; padding: 2px 4px; border: none; background: transparent; color: var(--muted); font-size: .8rem; }
@@ -406,6 +423,7 @@ table.devices tr.off > td:not(.col-check):not(.col-actions):not([data-label="發
 .card-facts .alarm-on { color: var(--critical); font-weight: 600; }
 .card-facts dt { color: var(--d-ink-2); font-size: .75rem; }
 .card-facts dd { margin: 2px 0 0; font-size: .95rem; font-variant-numeric: tabular-nums; }
+.card-facts dd { overflow-wrap: anywhere; }
 .card-error { font-size: .85rem; color: var(--d-ink); background: color-mix(in srgb, var(--critical) 18%, transparent); border-radius: var(--radius-sm); padding: 6px 10px; }
 
 /* Blazor 錯誤列 */

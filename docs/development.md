@@ -43,9 +43,9 @@ docker run --rm -v "$PWD":/repo:ro mcr.microsoft.com/dotnet/sdk:10.0-noble sh -c
 dotnet test DeviceSimulator.sln
 ```
 
-- 測試專案：`tests/ItriCncSimulator.Tests`、`tests/EnergyMeterSimulator.Tests`、`tests/MqttBrokerManagement.Tests`、`tests/SimulatorWeb.Tests`（xUnit），共用的測試工具在 `tests/Shared`。
+- 測試專案：`tests/ItriCncSimulator.Tests`、`tests/EnergyMeterSimulator.Tests`、`tests/PlcSimulator.Tests`、`tests/MqttBrokerManagement.Tests`、`tests/SimulatorWeb.Tests`（xUnit），共用的測試工具在 `tests/Shared`。
 - 測試不需要網路，也不會連到任何 MQTT Broker：`SimulatorWeb.Tests` 會啟動真正的網站，但移除背景發送並使用暫存資料夾。
-- 業務規則集中在實體（充血模型）：ITRI 設備為 `ItriCncSimulator/Simulation/Device.cs`，電流環為 `EnergyMeterSimulator/Simulation/EnergyMeter.cs`。測試直接建立實體並傳入時間，不需要 MQTT、檔案或等待真實時間。
+- 業務規則集中在實體（充血模型）：ITRI 設備為 `ItriCncSimulator/Simulation/Device.cs`，電流環為 `EnergyMeterSimulator/Simulation/EnergyMeter.cs`，PLC 為 `PlcSimulator/Simulation/Plc.cs` 與 `PlcTagRules.cs`。測試直接建立實體並傳入時間，不需要 MQTT、檔案或等待真實時間。
 - ITRI 設備的涵蓋範圍：
   - 建立與驗證（名稱、前綴、間隔的規則與錯誤訊息）
   - 生產狀態機（開始、暫停、繼續、結束，以及不允許的操作）
@@ -56,7 +56,7 @@ dotnet test DeviceSimulator.sln
   - 警報（觸發、持續、換成其他警報、解除、不影響生產、訊息格式，且不會自行發生）
   - 存檔與還原（重啟後從重啟當下繼續累加、舊版存檔相容）
   - 編輯設定與發送結果記錄
-- 兩個 Manager 的涵蓋範圍：自動命名、Topic 不可重複、存檔時機、存檔失敗仍可運作、重啟還原、使用中的 MQTT 連線不能刪除、同時新增。
+- 各個 Manager 的涵蓋範圍：自動命名、Topic 不可重複、存檔時機、存檔失敗仍可運作、重啟還原、使用中的 MQTT 連線不能刪除、同時新增。
 - 網站的涵蓋範圍：
   - `ApiContractTests` 固定 API 網址與回應欄位；失敗代表既有的呼叫端會壞掉，確定要變更時再一起修改測試與 [api.md](api.md)
   - 各 API 的成功、400、404 與重啟後資料還在，以及每個頁面都能開啟
@@ -71,6 +71,11 @@ dotnet test DeviceSimulator.sln
   - 累計用電量等於功率對時間的累加、反接時遞減
   - 發送排程、停止發送期間仍累計用電
   - 存檔與還原、最近 5 分鐘的讀值
+- PLC 的涵蓋範圍：
+  - PLC 與點位的設定驗證、MQTT 訊息格式
+  - 固定、遞增、隨機、切換的變化與上下限
+  - RUN / STOP、停止發送、發送排程
+  - 編輯與重啟後保留點位的值、存檔中有壞資料時只略過該台
 
 ## CI
 
@@ -103,6 +108,7 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 │  ├─ Options/                  # 設定類別
 │  └─ Persistence/              # 設備的 JSON 存檔
 ├─ EnergyMeterSimulator/        # 類別庫：電流環（Finder 電表）模擬，結構與 ItriCncSimulator 相同
+├─ PlcSimulator/                # 類別庫：PLC 模擬（自訂點位），結構與 EnergyMeterSimulator 相同
 ├─ MqttBrokerManagement/        # 類別庫：多 MQTT 連線管理、存檔、背景發送流程、Topic 與間隔規則，各模組共用
 ├─ tests/                       # 測試（每個專案各一個測試專案，共用工具在 Shared/）
 ├─ docs/                        # 文件、圖片（images/）與架構圖原始檔（diagrams/）
@@ -142,6 +148,6 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 - **新增警報種類**：修改 `ItriCncSimulator/Models/AlarmType.cs` 的 `All`，並更新 `DeviceContracts.cs` 的欄位說明與 [api.md](api.md)。
 - **新增 ITRI 的 MQTT 欄位**：修改 `ItriCncSimulator/Models/ITRI/Controller.cs`、`Device.BuildPayload` 與 `TopicMessageBuilder`，並更新 [api.md](api.md) 的訊息格式。
 - **新增或移除模擬模組**：步驟與要修改的檔案見 [modules.md](modules.md)。
-- **新增 API**：在 `SimulatorWeb/Endpoints/` 新增 Endpoint 並設定 `Group<DevicesGroup>()`、`Group<CurrentLoopsGroup>()` 或 `Group<BrokersGroup>()`，Swagger 會自動列出。
-- **存檔格式**：`DeviceDefinition`、`EnergyMeterDefinition` 新增欄位時要給預設值，讓舊的存檔仍能讀取。
+- **新增 API**：在 `SimulatorWeb/Endpoints/` 新增 Endpoint 並設定 `Group<DevicesGroup>()`、`Group<CurrentLoopsGroup>()`、`Group<PlcsGroup>()` 或 `Group<BrokersGroup>()`，Swagger 會自動列出。
+- **存檔格式**：`DeviceDefinition`、`EnergyMeterDefinition`、`PlcDefinition`、`PlcTag` 新增欄位時要給預設值，讓舊的存檔仍能讀取。
 - MQTTnet 維持 4.x：5.x 有破壞性變更，升級需另外調整 `MqttBrokerConnection`。

@@ -21,11 +21,14 @@ public class ApiContractTests : ApiTest
         [
             "DELETE /api/devices/{id}",
             "DELETE /api/mqtt-brokers/{id}",
+            "DELETE /api/plcs/{id}",
             "DELETE /api/power-analyzers/{id}",
             "GET /api/devices",
             "GET /api/devices/{id}",
             "GET /api/mqtt-brokers",
             "GET /api/mqtt-brokers/{id}",
+            "GET /api/plcs",
+            "GET /api/plcs/{id}",
             "GET /api/power-analyzers",
             "GET /api/power-analyzers/{id}",
             "GET /api/status",
@@ -38,6 +41,11 @@ public class ApiContractTests : ApiTest
             "POST /api/devices/{id}/start",
             "POST /api/devices/{id}/stop",
             "POST /api/mqtt-brokers",
+            "POST /api/plcs",
+            "POST /api/plcs/{id}/disable",
+            "POST /api/plcs/{id}/enable",
+            "POST /api/plcs/{id}/run",
+            "POST /api/plcs/{id}/stop",
             "POST /api/power-analyzers",
             "POST /api/power-analyzers/{id}/disable",
             "POST /api/power-analyzers/{id}/enable",
@@ -46,6 +54,7 @@ public class ApiContractTests : ApiTest
             "POST /api/power-analyzers/{id}/standby",
             "PUT /api/devices/{id}",
             "PUT /api/mqtt-brokers/{id}",
+            "PUT /api/plcs/{id}",
             "PUT /api/power-analyzers/{id}"
         ], routes.Order(StringComparer.Ordinal));
     }
@@ -55,6 +64,7 @@ public class ApiContractTests : ApiTest
     {
         var device = await Post("/api/devices", 201, new { name = "CNC-01" });
         var loop = await Post("/api/power-analyzers", 201, new { name = "meter-01" });
+        var plc = await Post("/api/plcs", 201, new { name = "plc-01" });
         var broker = await GetJson($"/api/mqtt-brokers/{Guid.Empty}");
 
         AssertFields(device, "id", "name", "topicPrefix", "baseTopic", "brokerId", "brokerName", "intervalSeconds",
@@ -62,23 +72,30 @@ public class ApiContractTests : ApiTest
         AssertFields(loop, "id", "name", "topicPrefix", "topic", "brokerId", "brokerName", "intervalSeconds",
             "voltage", "runningCurrent", "standbyCurrent", "reversed", "state", "publishEnabled", "totalEnergy",
             "lastPublishedAt", "lastError", "lastMessage");
+        AssertFields(plc, "id", "name", "topicPrefix", "topic", "brokerId", "brokerName", "intervalSeconds",
+            "tags", "running", "publishEnabled", "values", "lastPublishedAt", "lastError", "lastMessage");
+        AssertFields(plc.GetProperty("tags")[0], "name", "address", "dataType", "mode", "initialValue", "min", "max", "step");
+        AssertFields(plc.GetProperty("values")[0], "name", "address", "value");
         AssertFields(broker, "id", "name", "host", "port", "username", "hasPassword", "useTls", "allowUntrustedCertificate", "defaultTopicPrefix",
             "isSystem", "connected", "lastError", "connectedSince", "deviceCount");
         AssertFields(await GetJson("/api/status"), "brokersConnected", "brokersTotal", "brokers",
-            "defaultIntervalSeconds", "deviceCount", "runningCount", "currentLoopCount");
+            "defaultIntervalSeconds", "deviceCount", "runningCount", "currentLoopCount", "plcCount");
     }
 
     [Theory]
     [InlineData("/")]
     [InlineData("/?tab=power-analyzers")]
     [InlineData("/?tab=current-loops")] // 舊網址，大螢幕可能還在用
+    [InlineData("/?tab=plcs")]
     [InlineData("/itri-devices")]
     [InlineData("/power-analyzers")]
+    [InlineData("/plcs")]
     [InlineData("/mqtt-brokers")]
     public async Task Pages_open(string url)
     {
         await Post("/api/devices", 201, new { name = "CNC-01" });
         await Post("/api/power-analyzers", 201, new { name = "meter-01" });
+        await Post("/api/plcs", 201, new { name = "plc-01" });
 
         using var response = await Http.GetAsync(url);
 
