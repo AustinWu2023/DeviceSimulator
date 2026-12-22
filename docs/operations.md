@@ -58,6 +58,7 @@ flowchart LR
 | `Storage:CurrentLoopsFile` | `STORAGE__CURRENTLOOPSFILE` | `data/current-loops.json` | 電流環存檔路徑 |
 | `Storage:PlcsFile` | `STORAGE__PLCSFILE` | `data/plcs.json` | PLC 存檔路徑 |
 | `Storage:BrokersFile` | `STORAGE__BROKERSFILE` | `data/brokers.json` | MQTT 連線存檔路徑 |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | 同左 | | OpenTelemetry 的接收位址。有設定時才會送出日誌、指標與追蹤；用 Aspire 啟動時會自動帶入，部署時預設不啟用 |
 
 - 設定檔中的 MQTT 是**預設連線**，畫面與 API 都無法修改或刪除，要改請改設定後重啟。
 - 其他 MQTT 連線在「MQTT Broker」頁或 `/api/mqtt-brokers` 新增，存在 `data/brokers.json`。

@@ -6,6 +6,8 @@
 
 ![整體架構：使用者透過 SimulatorWeb 管理 ITRI 設備、電流環、PLC 與 MQTT 連線；三個 Worker 向各自的 Manager 取出到期的資料，交給共用的 MqttBrokerManager 發送到 MQTT Broker；設備、電流環、PLC 與連線各自存檔](images/architecture.png)
 
+本機開發可以用 Aspire（`DeviceSimulator.AppHost`）一次啟動網站與 MQTT Broker，做法見 [development.md](development.md#使用-aspire-執行建議)。它只負責啟動，不影響上圖的架構，部署時也不會用到。
+
 `data/` 在容器內是 `/app/data`。圖的更新方式見 [development.md](development.md#更新架構圖)。
 
 > 電流環在程式內部稱為 `EnergyMeter`（電表），避免和英文的 current loop（4–20mA 訊號迴路）混淆。頁面、戰情看板頁籤與 API 的網址為 `power-analyzers`，舊的 `current-loops` 網址仍可使用；API 欄位、設定名稱與存檔檔名沿用既有的 `CurrentLoop` / `current-loops`，不影響既有的呼叫端與資料。
@@ -33,6 +35,8 @@
 | `PlcManager` | `PlcSimulator/Simulation/PlcManager.cs` | 協調者：執行緒安全（lock）、存檔、同一個 MQTT 連線內 PLC Topic 不可重複 |
 | `PlcPublishWorker` | `PlcSimulator/PlcPublishWorker.cs` | 繼承 `PublishWorker`，發送 PLC 的點位 |
 | `BrokerUsage` | `MqttBrokerManagement/BrokerUsage.cs` | 加總各模組使用某個 MQTT 連線的設備數（各模組實作 `IBrokerUsage`），用來判斷連線能不能刪除 |
+| `ServiceDefaults` | `DeviceSimulator.ServiceDefaults/Extensions.cs` | 健康檢查與 OpenTelemetry 的共用設定，由 `SimulatorWeb` 引用，部署時也包含在內 |
+| `AppHost` | `DeviceSimulator.AppHost/AppHost.cs` | Aspire 啟動專案，只用於本機開發：啟動 MQTT Broker 與 `SimulatorWeb`，並提供儀表板 |
 
 ## 模擬流程
 

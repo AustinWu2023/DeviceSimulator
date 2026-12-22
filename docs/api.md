@@ -12,6 +12,10 @@
 | 方法 | 路徑 | 說明 |
 |---|---|---|
 | GET | `/api/status` | 各 MQTT 連線狀態、ITRI 設備總數與生產中台數、電流環總數（`currentLoopCount`）、PLC 總數（`plcCount`）、新增 ITRI 設備的預設發送間隔 |
+| GET | `/health` | 健康檢查，正常時回 200 與純文字 `Healthy` |
+| GET | `/alive` | 同上，只確認服務還在執行 |
+
+`/health` 與 `/alive` 只在 Development 環境開放（dev 部署也是），其他環境回 404，也不會列在 Swagger。兩者只代表網站有回應，**不包含 MQTT 是否連線**，要確認連線請用 `/api/status`。
 
 ### ITRI 設備
 
