@@ -33,6 +33,12 @@
       "sublabel": "電流環"
     },
     {
+      "id": "plc",
+      "type": "backend",
+      "label": "PlcSimulator",
+      "sublabel": "PLC"
+    },
+    {
       "id": "new",
       "type": "backend",
       "label": "新模組",
@@ -67,6 +73,13 @@
       "variant": "emphasis"
     },
     {
+      "id": "w-p",
+      "from": "web",
+      "to": "plc",
+      "label": "註冊、操作",
+      "variant": "emphasis"
+    },
+    {
       "id": "w-n",
       "from": "web",
       "to": "new",
@@ -82,6 +95,12 @@
     {
       "id": "l-m",
       "from": "loop",
+      "to": "mqtt",
+      "label": "一則 JSON"
+    },
+    {
+      "id": "p-m",
+      "from": "plc",
       "to": "mqtt",
       "label": "一則 JSON"
     },

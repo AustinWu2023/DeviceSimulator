@@ -4,9 +4,9 @@
 
 一個 ASP.NET Core（.NET 10）行程同時提供 Web UI、REST API 與背景發送。啟動專案是 `SimulatorWeb`，各模擬模組是類別庫，彼此不相依，共用 `MqttBrokerManagement` 的 MQTT 連線（新增或移除模組見 [modules.md](modules.md)）：
 
-![整體架構：使用者透過 SimulatorWeb 管理 ITRI 設備、電流環與 MQTT 連線；兩個 Worker 向各自的 Manager 取出到期的資料，交給共用的 MqttBrokerManager 發送到 MQTT Broker；設備、電流環與連線各自存檔](images/architecture.png)
+![整體架構：使用者透過 SimulatorWeb 管理 ITRI 設備、電流環、PLC 與 MQTT 連線；三個 Worker 向各自的 Manager 取出到期的資料，交給共用的 MqttBrokerManager 發送到 MQTT Broker；設備、電流環、PLC 與連線各自存檔](images/architecture.png)
 
-`data/` 在容器內是 `/app/data`。圖中尚未畫出 PLC（`PlcSimulator`），它的流程與電流環相同，存檔為 `data/plcs.json`。圖的更新方式見 [development.md](development.md#更新架構圖)。
+`data/` 在容器內是 `/app/data`。圖的更新方式見 [development.md](development.md#更新架構圖)。
 
 > 電流環在程式內部稱為 `EnergyMeter`（電表），避免和英文的 current loop（4–20mA 訊號迴路）混淆。頁面、戰情看板頁籤與 API 的網址為 `power-analyzers`，舊的 `current-loops` 網址仍可使用；API 欄位、設定名稱與存檔檔名沿用既有的 `CurrentLoop` / `current-loops`，不影響既有的呼叫端與資料。
 
