@@ -25,8 +25,8 @@ public sealed class PlcDefinition
     /// <summary>上次存檔時各點位的目前值（點位名稱 → 值）</summary>
     public Dictionary<string, string> Values { get; set; } = [];
 
-    /// <summary>CNC 的狀態，只有 FANUC 才有</summary>
-    public FanucCncDefinition? Cnc { get; set; }
+    /// <summary>CNC 的狀態，通用類別為 null</summary>
+    public CncDefinition? Cnc { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
 }

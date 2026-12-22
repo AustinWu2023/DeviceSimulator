@@ -3,16 +3,12 @@ using PlcSimulator.Models;
 namespace PlcSimulator.Simulation;
 
 /// <summary>
-/// FANUC CNC 的加工循環：銑外框 → 鑽 4 孔 → 攻牙 4 孔，加工中持續重複。
+/// CNC 的加工循環，各廠牌共用（差異在 <see cref="CncProfile"/>）：銑外框 → 鑽 4 孔 → 攻牙 4 孔，加工中持續重複。
 /// 所有資料都由「狀態」與「循環執行到第幾秒」推算，因此主軸、進給、座標與狀態訊號互相一致。
 /// 不是執行緒安全的，由 <see cref="PlcManager"/> 負責加鎖。
 /// </summary>
-public sealed class FanucCnc
+public sealed class CncMachine(PlcCategory category)
 {
-    public const string ProgramName = "O1001";
-    public const int AlarmNumber = 1001; // EX 警報（機台廠自訂）的號碼範圍為 1000～1999
-    public const string AlarmMessage = "SPINDLE OVERHEAT";
-
     private const double RapidFeed = 10000; // 快速移動（mm/min）
     private const double ToolChangeSeconds = 3;
 
@@ -23,36 +19,52 @@ public sealed class FanucCnc
     /// <summary>完成一個循環（一件）需要的秒數</summary>
     public static double CycleLength { get; } = Path.Sum(s => s.Seconds);
 
+    private readonly CncProfile _profile = CncProfile.Of(category)
+        ?? throw new ArgumentOutOfRangeException(nameof(category), category, "不是 CNC");
     private double _cycleSeconds;
     private double _operationSeconds;
     private int _partCount;
+    private CncAlarm? _alarm; // 只有警報狀態才有
 
-    public FanucState State { get; private set; } = FanucState.Machining;
+    public CncState State { get; private set; } = CncState.Machining;
 
-    public static FanucCnc Restore(FanucCncDefinition? def) => def is null ? new FanucCnc() : new FanucCnc
+    /// <summary>發生中的警報，沒有警報時為 null</summary>
+    public CncAlarm? ActiveAlarm => State switch
     {
-        State = Enum.IsDefined(def.State) ? def.State : FanucState.Idle,
+        CncState.Alarm => _alarm,
+        CncState.EmergencyStop => _profile.EmergencyStopAlarm,
+        _ => null
+    };
+
+    public static CncMachine Restore(PlcCategory category, CncDefinition? def) => def is null ? new(category) : new(category)
+    {
+        State = Enum.IsDefined(def.State) ? def.State : CncState.Idle,
+        _alarm = def.State == CncState.Alarm ? CncProfile.Of(category)!.FindAlarm(def.AlarmCode) ?? CncProfile.Of(category)!.Alarms[0] : null,
         _cycleSeconds = Math.Max(def.CycleSeconds, 0) % CycleLength,
         _operationSeconds = Math.Max(def.OperationSeconds, 0),
         _partCount = Math.Max(def.PartCount, 0)
     };
 
-    public FanucCncDefinition ToDefinition() => new()
+    public CncDefinition ToDefinition() => new()
     {
         State = State,
         CycleSeconds = _cycleSeconds,
         OperationSeconds = _operationSeconds,
-        PartCount = _partCount
+        PartCount = _partCount,
+        AlarmCode = _alarm?.Code
     };
 
     /// <summary>
     /// 切換加工狀態，回傳是否有改變。只有進給保持可以從中斷的位置繼續；
     /// 待機、或從警報與緊急停止重新加工時，循環從頭開始（該件不計入件數）
     /// </summary>
-    public bool SetState(FanucState state)
+    /// <param name="alarm">切換為警報時要觸發的警報，不指定時維持原本的警報或使用第一種；其他狀態不使用</param>
+    public bool SetState(CncState state, CncAlarm? alarm = null)
     {
-        if (State == state) return false;
-        if (state == FanucState.Idle || (state == FanucState.Machining && State != FanucState.FeedHold)) _cycleSeconds = 0;
+        alarm = state == CncState.Alarm ? alarm ?? _alarm ?? _profile.Alarms[0] : null;
+        if (State == state && _alarm == alarm) return false;
+        _alarm = alarm;
+        if (state == CncState.Idle || (state == CncState.Machining && State != CncState.FeedHold)) _cycleSeconds = 0;
         State = state;
         return true;
     }
@@ -60,63 +72,69 @@ public sealed class FanucCnc
     /// <summary>經過一段時間，只有加工中才會前進</summary>
     public void Advance(double seconds)
     {
-        if (State != FanucState.Machining) return;
+        if (State != CncState.Machining) return;
         var total = _cycleSeconds + seconds;
         _partCount += (int)(total / CycleLength);
         _cycleSeconds = total % CycleLength;
         _operationSeconds += seconds;
     }
 
-    public static PlcDataType TypeOf(FanucSignal signal) => signal switch
+    public static PlcDataType TypeOf(CncSignal signal) => signal switch
     {
-        FanucSignal.AutoOperation or FanucSignal.CycleStart or FanucSignal.FeedHold or FanucSignal.ServoReady
-            or FanucSignal.Alarm or FanucSignal.EmergencyStop => PlcDataType.Bool,
-        FanucSignal.RunStatus or FanucSignal.ProgramName or FanucSignal.AlarmMessage => PlcDataType.String,
-        FanucSignal.SpindleSpeed or FanucSignal.AlarmNumber => PlcDataType.Int16,
-        FanucSignal.ToolNumber or FanucSignal.PartCount or FanucSignal.CycleTime or FanucSignal.OperationTime => PlcDataType.Int32,
+        CncSignal.AutoOperation or CncSignal.CycleStart or CncSignal.FeedHold or CncSignal.ServoReady
+            or CncSignal.Alarm or CncSignal.EmergencyStop => PlcDataType.Bool,
+        CncSignal.RunStatus or CncSignal.ProgramName or CncSignal.AlarmMessage
+            or CncSignal.ControllerMode or CncSignal.EmergencyStopStatus or CncSignal.Condition
+            or CncSignal.AlarmType => PlcDataType.String,
+        CncSignal.SpindleSpeed or CncSignal.AlarmNumber => PlcDataType.Int16,
+        CncSignal.ToolNumber or CncSignal.PartCount or CncSignal.CycleTime or CncSignal.OperationTime => PlcDataType.Int32,
         _ => PlcDataType.Real
     };
 
     /// <summary>目前的值，數值一律為 decimal（與其他點位相同）</summary>
-    public object ValueOf(FanucSignal signal)
+    public object ValueOf(CncSignal signal)
     {
         var (segment, position) = Locate();
-        var machining = State == FanucState.Machining;
-        var spinning = machining || State == FanucState.FeedHold;
-        var inCycle = spinning || (State == FanucState.Alarm && _cycleSeconds > 0);
+        var machining = State == CncState.Machining;
+        var spinning = machining || State == CncState.FeedHold;
+        var inCycle = spinning || (State == CncState.Alarm && _cycleSeconds > 0);
         return signal switch
         {
-            FanucSignal.AutoOperation => inCycle,
-            FanucSignal.CycleStart => machining,
-            FanucSignal.FeedHold => State == FanucState.FeedHold,
-            FanucSignal.ServoReady => State != FanucState.EmergencyStop,
-            FanucSignal.Alarm => State == FanucState.Alarm,
-            FanucSignal.EmergencyStop => State != FanucState.EmergencyStop,
-            FanucSignal.RunStatus => State switch
+            CncSignal.AutoOperation => inCycle,
+            CncSignal.CycleStart => machining,
+            CncSignal.FeedHold => State == CncState.FeedHold,
+            CncSignal.ServoReady => State != CncState.EmergencyStop,
+            CncSignal.Alarm => ActiveAlarm is not null,
+            CncSignal.EmergencyStop => State != CncState.EmergencyStop,
+            CncSignal.RunStatus => State switch
             {
-                FanucState.Machining => "STRT",
-                FanucState.FeedHold => "HOLD",
-                FanucState.EmergencyStop => "EMG",
-                _ => inCycle ? "STOP" : "****"
+                CncState.Machining => _profile.Active,
+                CncState.FeedHold => _profile.FeedHold,
+                CncState.EmergencyStop => _profile.EmergencyStop,
+                _ => inCycle ? _profile.Stopped : _profile.Ready
             },
-            FanucSignal.ProgramName => ProgramName,
-            FanucSignal.ToolNumber => (decimal)segment.Tool,
+            CncSignal.ProgramName => _profile.ProgramName,
+            CncSignal.ToolNumber => (decimal)segment.Tool,
             // 轉速與負載加上小幅波動，較接近實際讀值
-            FanucSignal.SpindleSpeed => spinning ? Round(segment.Spindle * Jitter(0.005), 0) : 0m,
-            FanucSignal.SpindleLoad => spinning && segment.Spindle > 0
+            CncSignal.SpindleSpeed => spinning ? Round(segment.Spindle * Jitter(0.005), 0) : 0m,
+            CncSignal.SpindleLoad => spinning && segment.Spindle > 0
                 ? Round((machining && segment.Cutting ? segment.Load : 5) * Jitter(0.1), 1) : 0m,
-            FanucSignal.FeedRate => machining ? Round(segment.Feed, 0) : 0m,
-            FanucSignal.AbsoluteX => Round(position.X, 3),
-            FanucSignal.AbsoluteY => Round(position.Y, 3),
-            FanucSignal.AbsoluteZ => Round(position.Z, 3),
-            FanucSignal.MachineX => Round(position.X + WorkOffset.X, 3),
-            FanucSignal.MachineY => Round(position.Y + WorkOffset.Y, 3),
-            FanucSignal.MachineZ => Round(position.Z + WorkOffset.Z, 3),
-            FanucSignal.PartCount => (decimal)_partCount,
-            FanucSignal.CycleTime => (decimal)Math.Floor(_cycleSeconds),
-            FanucSignal.OperationTime => (decimal)Math.Floor(_operationSeconds),
-            FanucSignal.AlarmNumber => State == FanucState.Alarm ? (decimal)AlarmNumber : 0m,
-            FanucSignal.AlarmMessage => State == FanucState.Alarm ? AlarmMessage : "",
+            CncSignal.FeedRate => machining ? Round(segment.Feed, 0) : 0m,
+            CncSignal.AbsoluteX => Round(position.X, 3),
+            CncSignal.AbsoluteY => Round(position.Y, 3),
+            CncSignal.AbsoluteZ => Round(position.Z, 3),
+            CncSignal.MachineX => Round(position.X + WorkOffset.X, 3),
+            CncSignal.MachineY => Round(position.Y + WorkOffset.Y, 3),
+            CncSignal.MachineZ => Round(position.Z + WorkOffset.Z, 3),
+            CncSignal.PartCount => (decimal)_partCount,
+            CncSignal.CycleTime => (decimal)Math.Floor(_cycleSeconds),
+            CncSignal.OperationTime => (decimal)Math.Floor(_operationSeconds),
+            CncSignal.AlarmNumber => (decimal)(ActiveAlarm?.Number ?? 0),
+            CncSignal.AlarmMessage => ActiveAlarm?.Message ?? "",
+            CncSignal.ControllerMode => _profile.AutoMode,
+            CncSignal.EmergencyStopStatus => State == CncState.EmergencyStop ? "TRIGGERED" : "ARMED",
+            CncSignal.Condition => ActiveAlarm is null ? "NORMAL" : "FAULT",
+            CncSignal.AlarmType => ActiveAlarm?.Type ?? "",
             _ => throw new ArgumentOutOfRangeException(nameof(signal), signal, null)
         };
     }

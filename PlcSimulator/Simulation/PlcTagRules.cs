@@ -32,7 +32,7 @@ public static partial class PlcTagRules
     /// <summary>名稱與位址去除前後空白；連動點位的型別改為 CNC 資料的型別，其他點位清除 Signal</summary>
     public static PlcTag Normalized(this PlcTag tag) => tag with
     {
-        DataType = tag is { Mode: PlcTagMode.Linked, Signal: { } s } && Enum.IsDefined(s) ? FanucCnc.TypeOf(s) : tag.DataType,
+        DataType = tag is { Mode: PlcTagMode.Linked, Signal: { } s } && Enum.IsDefined(s) ? CncMachine.TypeOf(s) : tag.DataType,
         Signal = tag.Mode == PlcTagMode.Linked ? tag.Signal : null,
         Name = (tag.Name ?? "").Trim(),
         Address = (tag.Address ?? "").Trim(),
@@ -58,7 +58,7 @@ public static partial class PlcTagRules
         }
         if (tag.Mode == PlcTagMode.Linked)
         {
-            if (category != PlcCategory.Fanuc) return $"{label}不能使用連動，只有 FANUC 可以使用";
+            if (CncProfile.Of(category) is null) return $"{label}不能使用連動，只有 {CncProfile.SupportedNames} 可以使用";
             return tag.Signal is { } signal && Enum.IsDefined(signal) ? null : $"{label}請選擇要連動的 CNC 資料";
         }
         if (!ModesOf(tag.DataType).Contains(tag.Mode)) return $"{label}的型別 {tag.DataType} 不能使用此變化方式";
@@ -78,7 +78,7 @@ public static partial class PlcTagRules
         return null;
     }
 
-    /// <summary>新增點位時的值，不適用於連動點位（由 <see cref="FanucCnc.ValueOf"/> 取得）</summary>
+    /// <summary>新增點位時的值，不適用於連動點位（由 <see cref="CncMachine.ValueOf"/> 取得）</summary>
     public static object Initial(PlcTag tag) =>
         tag.Mode == PlcTagMode.Random ? Draw(tag) : Parse(tag.DataType, tag.InitialValue)!;
 

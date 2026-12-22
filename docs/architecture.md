@@ -32,7 +32,8 @@
 | `EnergyMeterPublishWorker` | `EnergyMeterSimulator/EnergyMeterPublishWorker.cs` | 繼承 `PublishWorker`，發送電流環的讀值 |
 | `Plc` | `PlcSimulator/Simulation/Plc.cs` | PLC 實體（充血模型）：RUN / STOP、點位目前的值、發送排程與設定驗證 |
 | `PlcTagRules` | `PlcSimulator/Simulation/PlcTagRules.cs` | 單一點位的規則：型別與變化方式的驗證、起始值、下一個值 |
-| `FanucCnc` | `PlcSimulator/Simulation/FanucCnc.cs` | FANUC 類別的加工循環：由加工狀態與循環時間推算主軸、進給、座標、件數與狀態訊號 |
+| `CncMachine` | `PlcSimulator/Simulation/CncMachine.cs` | CNC 類別（FANUC、Mazak）共用的加工循環：由加工狀態與循環時間推算主軸、進給、座標、件數與狀態訊號 |
+| `CncProfile` | `PlcSimulator/Simulation/CncProfile.cs` | 各 CNC 廠牌的差異：狀態文字、可觸發的警報、程式名稱、範例點位 |
 | `PlcManager` | `PlcSimulator/Simulation/PlcManager.cs` | 協調者：執行緒安全（lock）、存檔、同一個 MQTT 連線內 PLC Topic 不可重複 |
 | `PlcPublishWorker` | `PlcSimulator/PlcPublishWorker.cs` | 繼承 `PublishWorker`，發送 PLC 的點位 |
 | `BrokerUsage` | `MqttBrokerManagement/BrokerUsage.cs` | 加總各模組使用某個 MQTT 連線的設備數（各模組實作 `IBrokerUsage`），用來判斷連線能不能刪除 |
@@ -121,13 +122,15 @@ stateDiagram-v2
 - **變化方式**：固定、遞增（超出上下限時從另一端重新開始）、隨機（上下限之間，小數取到第 2 位）、切換（true / false 交替）。
 - 新增後的第一則訊息是起始值，下一個間隔才開始變化；切換 RUN / STOP、編輯、開啟發送時會立即多發送一次目前的值，不會讓點位多變化一次。
 - 停止發送是模擬通訊中斷：RUN 中的點位仍會繼續變化。這種設備沒有離線訊息。
-- 位址只是標示，會放進訊息但不影響行為；通用類別不限廠牌，FANUC 類別會檢查 PMC 位址格式。只能透過 MQTT 讀取，不提供 PLC 通訊協定（例如 Modbus TCP），下游也無法寫入。
+- 位址只是標示，會放進訊息但不影響行為；通用類別不限廠牌，只有 FANUC 類別會檢查 PMC 位址格式。只能透過 MQTT 讀取，不提供 PLC 通訊協定（例如 Modbus TCP），下游也無法寫入。
 - 數值以 decimal 計算，0.1 之類的小數累加不會有誤差。
 - 點位的值會存檔，重啟後從存檔的值繼續，服務停機期間不計。
 
-#### FANUC 類別
+#### CNC 類別（FANUC、Mazak）
 
 新增 PLC 時選擇，之後不可變更。內建一個約 76 秒的加工循環（銑外框 → 鑽 4 孔 → 攻牙 4 孔，每段各換一把刀），「連動」的點位從中取值，所以主軸、進給、座標與狀態訊號互相一致；座標的變化量與進給速度相符。其他變化方式的點位仍各自變化，可以混用。
+
+FANUC 的狀態訊號：
 
 | 加工狀態 | 座標 | 主軸 | OP / STL / SPL | AL | SA、\*ESP |
 |---|---|---|---|---|---|
@@ -137,10 +140,25 @@ stateDiagram-v2
 | 緊急停止 | 停在目前位置 | 停止 | 0 / 0 / 0 | 0 | 0 |
 | 待機 | 回到原點 | 停止 | 0 / 0 / 0 | 0 | 1 |
 
+座標與主軸的行為 Mazak 相同，範例點位的狀態文字如下：
+
+| 加工狀態 | `execution` | `estop` | `logic_cond` |
+|---|---|---|---|
+| 加工中 | ACTIVE | ARMED | NORMAL |
+| 進給保持 | FEED_HOLD | ARMED | NORMAL |
+| 警報 | STOPPED（加工中發生時，否則為 READY） | ARMED | FAULT |
+| 緊急停止 | STOPPED | TRIGGERED | FAULT（3 EMERGENCY STOP） |
+| 待機 | READY | ARMED | NORMAL |
+
 - 從進給保持恢復時接續原位置；從警報、緊急停止或待機重新加工時循環從頭開始，中斷的那一件不計入件數。
 - 切換加工狀態會立即發送一次。它與 RUN / STOP 是分開的：STOP 時循環停住，但切換加工狀態仍會立即反映。
-- 座標、負載、程式名稱等資料在實機是由 CNC 讀取，PMC 沒有固定位址，範例點位的位址留空。`D100`（件數）也只是範例，實機由機台廠決定。
-- 加工循環、警報號碼與訊息是自訂的範例，不是特定機型的資料；不提供 FOCAS 通訊協定。
+- FANUC：座標、負載、程式名稱等資料在實機是由 CNC 讀取，PMC 沒有固定位址，範例點位的位址留空。`D100`（件數）也只是範例，實機由機台廠決定。
+- 加工循環與程式名稱是自訂的範例，不是特定機型的資料；FANUC 不提供 FOCAS 通訊協定。
+- 警報的號碼與訊息來源（因機型與版本而異，用於實機前請核對）：
+  - FANUC：Series 0i-D 的警報表，取自第三方整理的 [KFAS](https://kfasllc.com/Fanuc-0iD-Alarm-List.htm)，尚未與原廠手冊核對。
+  - Mazak：原廠手冊 H740HA0030E（MAZATROL MATRIX，2006 年），較新的 Smooth 系列可能不同。200～399 是各機台的 PLC 警報，內容因機台而異，因此不提供。
+- 不論哪一種警報，座標與主軸都依上表的「警報」處理，不模擬個別警報的停止方式。
+- Mazak：範例點位的名稱取自 Mazak 的 MTConnect 示範站，運轉狀態使用 MTConnect 標準的值。**`Xabs` 是機械座標、`Xpos` 是工件座標**，不要依字面判斷。`alarm_number`、`alarm_message` 是自訂名稱。進給 `Fact` 的單位為 mm/min，MTConnect 標準為 mm/s。警報與緊急停止時的 `execution` 尚未與實機核對。只透過 MQTT 發送，不提供 MTConnect Agent（HTTP / XML）。
 
 ### 發送排程
 

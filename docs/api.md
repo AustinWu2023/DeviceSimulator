@@ -97,7 +97,7 @@
 | PUT | `/api/plcs/{id}` | 編輯 PLC（不帶的欄位維持原值；`tags` 有帶時會**整組取代**） |
 | DELETE | `/api/plcs/{id}` | 刪除 PLC，回 204 |
 | POST | `/api/plcs/{id}/run`、`/stop` | 切換為 RUN、STOP（STOP 時點位的值不再變化，仍持續發送） |
-| POST | `/api/plcs/{id}/cnc-state` | 切換 FANUC 的加工狀態，body 為 `{"state":"Alarm"}`；可用 `Idle` 待機、`Machining` 加工中、`FeedHold` 進給保持、`Alarm` 警報、`EmergencyStop` 緊急停止。不是 FANUC 時回 400 |
+| POST | `/api/plcs/{id}/cnc-state` | 切換 CNC 的加工狀態，body 為 `{"state":"Alarm","alarmCode":"SP9001"}`；可用 `Idle` 待機、`Machining` 加工中、`FeedHold` 進給保持、`Alarm` 警報、`EmergencyStop` 緊急停止。`alarmCode` 只用於 `Alarm`，不帶時使用第一種，可用的代號見下方。通用類別或代號不正確回 400 |
 | POST | `/api/plcs/{id}/disable`、`/enable` | 停止、開啟發送（模擬通訊中斷；RUN 中的點位仍會繼續變化） |
 
 新增 / 編輯的欄位（全部可省略）：
@@ -105,20 +105,20 @@
 | 欄位 | 說明 |
 |---|---|
 | `name` | PLC 名稱；新增時留空會自動命名為 `plc-xx` |
-| `category` | 類別：`Generic` 通用（預設）、`Fanuc`；新增後不可變更 |
+| `category` | 類別：`Generic` 通用（預設）、`Fanuc`、`Mazak`；新增後不可變更 |
 | `brokerId` | MQTT 連線 Id，不帶則使用預設連線 |
 | `topicPrefix` | Topic 前綴；新增時不帶則由連線的預設前綴推算：在後面加上 `/plc` |
 | `intervalSeconds` | 發送間隔（秒），1～3600，預設 1；點位的值也是每個間隔變化一次 |
-| `tags` | 點位清單，1～200 個；新增時不帶則使用該類別的範例點位（通用 4 個、FANUC 23 個） |
+| `tags` | 點位清單，1～200 個；新增時不帶則使用該類別的範例點位（通用 4 個、FANUC 24 個、Mazak 20 個） |
 
 `tags` 每個點位的欄位：
 
 | 欄位 | 說明 |
 |---|---|
 | `name` | 必填，同一台 PLC 內不可重複 |
-| `address` | 位址，可省略，有填時不可重複。通用只是標示，不檢查格式（例：`D100`、`DB1.DBW0`）；FANUC 須為 PMC 位址，`Bool` 要指定位元（例：`F0.7`），其他型別不可指定（例：`D100`） |
+| `address` | 位址，可省略，有填時不可重複。通用與 Mazak 只是標示，不檢查格式（例：`D100`、`DB1.DBW0`）；FANUC 須為 PMC 位址，`Bool` 要指定位元（例：`F0.7`），其他型別不可指定（例：`D100`） |
 | `dataType` | `Bool`、`Int16`（預設）、`Int32`、`Real`、`String` |
-| `mode` | `Fixed` 固定（預設）、`Increment` 遞增、`Random` 隨機、`Toggle` 切換、`Linked` 連動 CNC 資料（僅 FANUC）。`Bool` 可用固定、切換、隨機；數值可用固定、遞增、隨機；`String` 只能固定 |
+| `mode` | `Fixed` 固定（預設）、`Increment` 遞增、`Random` 隨機、`Toggle` 切換、`Linked` 連動 CNC 資料（僅 FANUC、Mazak）。`Bool` 可用固定、切換、隨機；數值可用固定、遞增、隨機；`String` 只能固定 |
 | `initialValue` | 固定值或起始值，**一律用字串**，例：`"100"`、`"true"`；隨機時不使用 |
 | `min`、`max` | 數值遞增與隨機的上下限（包含），預設 0、100 |
 | `step` | 遞增量，預設 1，可為負數；超出上下限時從另一端重新開始 |
@@ -134,8 +134,8 @@
 | `ServoReady` | Bool | 伺服準備完成（SA） |
 | `Alarm` | Bool | 警報中（AL） |
 | `EmergencyStop` | Bool | 緊急停止（\*ESP），負邏輯：true 為正常 |
-| `RunStatus` | String | 運轉狀態：STRT、HOLD、STOP、`****`（重置）、EMG |
-| `ProgramName` | String | 加工程式名稱，固定為 `O1001` |
+| `RunStatus` | String | 運轉狀態。FANUC：STRT、HOLD、STOP、`****`（重置）、EMG；Mazak：ACTIVE、FEED_HOLD、STOPPED、READY |
+| `ProgramName` | String | 加工程式名稱，固定為 `O1001`（FANUC）、`1001`（Mazak） |
 | `ToolNumber` | Int32 | 刀具編號 |
 | `SpindleSpeed` | Int16 | 主軸實際轉速（rpm） |
 | `SpindleLoad` | Real | 主軸負載（%） |
@@ -145,8 +145,28 @@
 | `PartCount` | Int32 | 加工件數 |
 | `CycleTime` | Int32 | 本次循環已加工秒數 |
 | `OperationTime` | Int32 | 累計加工秒數 |
+| `AlarmType` | String | 警報類別：FANUC 為 SP、OT、PS、SV；Mazak 為 A 操作、B 程式或刀具資料、C 伺服。沒有警報時為空字串 |
 | `AlarmNumber` | Int16 | 警報號碼，沒有警報時為 0 |
 | `AlarmMessage` | String | 警報訊息，沒有警報時為空字串 |
+| `ControllerMode` | String | 運轉模式，固定為 MEM（FANUC）、AUTOMATIC（Mazak） |
+| `EmergencyStopStatus` | String | 緊急停止文字：ARMED 正常、TRIGGERED 緊急停止 |
+| `Condition` | String | 警報狀態文字：NORMAL、FAULT |
+
+可觸發的警報（回應的 `activeAlarm` 為發生中的警報，包含 `code`、`number`、`type`、`message`）：
+
+| 廠牌 | `alarmCode` | 訊息 |
+|---|---|---|
+| FANUC | `SP9001`（預設） | SSPA:01 MOTOR OVERHEAT |
+| FANUC | `OT0500` | + OVERTRAVEL (SOFT 1) |
+| FANUC | `OT0506` | + OVER TRAVEL ( HARD ) |
+| FANUC | `PS0010` | IMPROPER G-CODE |
+| FANUC | `SV0401` | IMPROPER V_READY OFF |
+| Mazak | `41`（預設） | SPINDLE MALFUNCTION 1 |
+| Mazak | `101` | SOFT LIMIT |
+| Mazak | `113` | OVER TRAVEL |
+| Mazak | `808` | MIS-SET G CODE |
+
+Mazak 緊急停止時會自動發生 3 號警報 EMERGENCY STOP，不需要另外觸發。
 
 編輯時，型別、變化方式與 `initialValue` 都沒變，且目前的值仍在上下限內的點位會保留目前的值，其他點位從起始值重新開始。連動的點位一律為 CNC 目前的值，編輯不會中斷加工循環。
 
@@ -194,6 +214,14 @@ curl -X POST http://localhost:9200/api/power-analyzers/{id}/run
 curl -X POST http://localhost:9200/api/plcs \
   -H 'Content-Type: application/json' \
   -d '{"name":"plc-01","tags":[{"name":"Ready","address":"M0","dataType":"Bool","initialValue":"true"},{"name":"Count","address":"D100","dataType":"Int32","mode":"Increment","max":999999}]}'
+
+# 新增 Mazak（不帶 tags 時使用範例點位），再觸發警報
+curl -X POST http://localhost:9200/api/plcs \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"mazak-01","category":"Mazak"}'
+curl -X POST http://localhost:9200/api/plcs/{id}/cnc-state \
+  -H 'Content-Type: application/json' \
+  -d '{"state":"Alarm","alarmCode":"113"}'
 
 # 新增 MQTT 連線
 curl -X POST http://localhost:9200/api/mqtt-brokers \
@@ -281,7 +309,7 @@ mosquitto_sub -h <host> -p 1883 -u <帳號> -P <密碼> -t 'factory/line1/CNC-07
 
 ### PLC
 
-每台 PLC 每次發送一則 JSON，包含所有點位，Topic 為 `{Topic 前綴}/{PLC 名稱}`，例：`factory/line1/plc/plc-01`。這是本專案自訂的格式，不是特定廠牌或閘道器的格式；FANUC 類別也使用相同格式。
+每台 PLC 每次發送一則 JSON，包含所有點位，Topic 為 `{Topic 前綴}/{PLC 名稱}`，例：`factory/line1/plc/plc-01`。這是本專案自訂的格式，不是特定廠牌或閘道器的格式；FANUC 與 Mazak 類別也使用相同格式。
 
 ```json
 {"ts":"2026-12-22T04:30:00.1234567+00:00","running":true,"tags":[{"name":"Ready","address":"M0","value":true},{"name":"Count","address":"D100","value":128},{"name":"Temperature","value":25.37}]}

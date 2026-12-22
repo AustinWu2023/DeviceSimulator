@@ -10,7 +10,8 @@ public sealed record PlcSnapshot(
     PlcSettings Settings,
     string BrokerName,
     bool Running,
-    FanucState? CncState,
+    CncState? CncState,
+    CncAlarm? ActiveAlarm,
     bool PublishEnabled,
     IReadOnlyList<PlcTagValue> Values,
     PlcPayload? LastData,
@@ -49,39 +50,8 @@ public sealed class PlcManager : IBrokerUsage
         new("Temperature", "D200", PlcDataType.Real, PlcTagMode.Random, "0", 20, 30)
     ];
 
-    /// <summary>新增 FANUC 時的範例點位。前 8 個會顯示在戰情看板；座標等 PMC 沒有對應位址的資料留空</summary>
-    public static IReadOnlyList<PlcTag> FanucTags { get; } =
-    [
-        Linked("RunStatus", FanucSignal.RunStatus),
-        Linked("SpindleSpeed", FanucSignal.SpindleSpeed, "F40"),
-        Linked("SpindleLoad", FanucSignal.SpindleLoad),
-        Linked("FeedRate", FanucSignal.FeedRate),
-        Linked("AbsoluteX", FanucSignal.AbsoluteX),
-        Linked("AbsoluteY", FanucSignal.AbsoluteY),
-        Linked("AbsoluteZ", FanucSignal.AbsoluteZ),
-        Linked("PartCount", FanucSignal.PartCount, "D100"),
-        Linked("MachineX", FanucSignal.MachineX),
-        Linked("MachineY", FanucSignal.MachineY),
-        Linked("MachineZ", FanucSignal.MachineZ),
-        Linked("ProgramName", FanucSignal.ProgramName),
-        Linked("ToolNumber", FanucSignal.ToolNumber, "F26"),
-        Linked("CycleTime", FanucSignal.CycleTime),
-        Linked("OperationTime", FanucSignal.OperationTime),
-        Linked("AutoOperation", FanucSignal.AutoOperation, "F0.7"),
-        Linked("CycleStart", FanucSignal.CycleStart, "F0.5"),
-        Linked("FeedHold", FanucSignal.FeedHold, "F0.4"),
-        Linked("ServoReady", FanucSignal.ServoReady, "F0.6"),
-        Linked("Alarm", FanucSignal.Alarm, "F1.0"),
-        Linked("EmergencyStop", FanucSignal.EmergencyStop, "G8.4"),
-        Linked("AlarmNumber", FanucSignal.AlarmNumber),
-        Linked("AlarmMessage", FanucSignal.AlarmMessage)
-    ];
-
-    public static IReadOnlyList<PlcTag> DefaultTagsOf(PlcCategory category) =>
-        category == PlcCategory.Fanuc ? FanucTags : DefaultTags;
-
-    private static PlcTag Linked(string name, FanucSignal signal, string address = "") =>
-        new(name, address, FanucCnc.TypeOf(signal), PlcTagMode.Linked, Signal: signal);
+    /// <summary>此類別的範例點位</summary>
+    public static IReadOnlyList<PlcTag> DefaultTagsOf(PlcCategory category) => CncProfile.Of(category)?.Tags ?? DefaultTags;
 
     private readonly object _gate = new();
     private readonly List<Plc> _plcs = [];
@@ -182,13 +152,13 @@ public sealed class PlcManager : IBrokerUsage
     /// <summary>開啟或停止發送，找不到時回傳 null</summary>
     public PlcSnapshot? SetPublishing(Guid id, bool enabled) => ApplyAndSave(id, p => p.SetPublishing(enabled));
 
-    /// <summary>切換 FANUC 的加工狀態，其他類別的 PLC 回傳錯誤</summary>
-    public PlcResult SetCncState(Guid id, FanucState state)
+    /// <summary>切換 CNC 的加工狀態，通用類別的 PLC 回傳錯誤</summary>
+    public PlcResult SetCncState(Guid id, CncState state, string? alarmCode = null)
     {
         if (!Enum.IsDefined(state)) return PlcResult.Fail("加工狀態不正確");
         try
         {
-            return ApplyAndSave(id, p => p.SetCncState(state)) is { } plc ? new PlcResult(plc) : PlcResult.Missing();
+            return ApplyAndSave(id, p => p.SetCncState(state, alarmCode)) is { } plc ? new PlcResult(plc) : PlcResult.Missing();
         }
         catch (PlcValidationException ex)
         {
@@ -283,6 +253,6 @@ public sealed class PlcManager : IBrokerUsage
     }
 
     private PlcSnapshot ToSnapshot(Plc p) => new(
-        p.Id, p.Settings, _brokers.NameOf(p.Settings.BrokerId), p.Running, p.CncState, p.PublishEnabled,
+        p.Id, p.Settings, _brokers.NameOf(p.Settings.BrokerId), p.Running, p.CncState, p.ActiveAlarm, p.PublishEnabled,
         p.CurrentValues, p.LastData, p.LastPublishedAt, p.LastError);
 }

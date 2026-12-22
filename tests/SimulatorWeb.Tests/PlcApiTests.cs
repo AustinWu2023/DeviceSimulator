@@ -73,15 +73,18 @@ public class PlcApiTests : ApiTest
         await Post("/api/plcs", 400, new { tags = new[] { new { name = "X", dataType = "Unknown" } } });
     }
 
-    [Fact]
-    public async Task Fanuc_links_cnc_data_and_survives_a_restart()
+    [Theory]
+    [InlineData("Fanuc", "AbsoluteX", "Alarm", "True", "OT0506")]
+    [InlineData("Mazak", "Xpos", "logic_cond", "FAULT", "113")]
+    public async Task Cnc_links_cnc_data_and_survives_a_restart(string category, string position, string alarmTag, string alarmValue, string alarmCode)
     {
-        var plc = await Post("/api/plcs", 201, new { name = "cnc-01", category = "Fanuc" });
+        var plc = await Post("/api/plcs", 201, new { name = "cnc-01", category });
         var url = $"/api/plcs/{Text(plc, "id")}";
         Assert.Equal("Machining", Text(plc, "cncState"));
-        Assert.Contains(plc.GetProperty("values").EnumerateArray(), v => Text(v, "name") == "AbsoluteX");
+        Assert.Contains(plc.GetProperty("values").EnumerateArray(), v => Text(v, "name") == position);
 
-        Assert.Equal("Alarm", Text(await Post($"{url}/cnc-state", 200, new { state = "Alarm" }), "cncState"));
+        Assert.Equal("Alarm", Text(await Post($"{url}/cnc-state", 200, new { state = "Alarm", alarmCode }), "cncState"));
+        Assert.Contains(alarmCode, Text(await Post($"{url}/cnc-state", 400, new { state = "Alarm", alarmCode = "9999" }), "detail"));
         await Post($"{url}/cnc-state", 400, new { });
         await Post($"{url}/cnc-state", 400, new { state = "Unknown" });
         Assert.Contains("不可變更", Text(await Send(HttpMethod.Put, url, 400, new { category = "Generic" }), "detail"));
@@ -89,13 +92,14 @@ public class PlcApiTests : ApiTest
         Restart();
 
         plc = await GetJson(url);
-        Assert.Equal(("Fanuc", "Alarm"), (Text(plc, "category"), Text(plc, "cncState")));
-        var alarm = plc.GetProperty("values").EnumerateArray().Single(v => Text(v, "name") == "Alarm");
-        Assert.True(alarm.GetProperty("value").GetBoolean());
+        Assert.Equal((category, "Alarm"), (Text(plc, "category"), Text(plc, "cncState")));
+        var alarm = plc.GetProperty("values").EnumerateArray().Single(v => Text(v, "name") == alarmTag);
+        Assert.Equal(alarmValue, alarm.GetProperty("value").ToString());
+        Assert.Equal(alarmCode, Text(plc.GetProperty("activeAlarm"), "code"));
     }
 
     [Fact]
-    public async Task Only_fanuc_has_a_cnc_state()
+    public async Task Only_cnc_categories_have_a_cnc_state()
     {
         Assert.Contains("只有 FANUC", Text(await Post($"/api/plcs/{await AddPlc()}/cnc-state", 400, new { state = "Alarm" }), "detail"));
         await Post($"/api/plcs/{Guid.NewGuid()}/cnc-state", 404, new { state = "Alarm" });

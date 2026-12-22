@@ -269,7 +269,7 @@
                                 @if (plc.CncState is { } cnc)
                                 {
                                     <div class="card-broker">
-                                        @if (cnc is FanucState.Alarm or FanucState.EmergencyStop) { <span class="alert-icon">⚠</span> }
+                                        @if (cnc is CncState.Alarm or CncState.EmergencyStop) { <span class="alert-icon">⚠</span> }
                                         @plc.Settings.Category.ToText()：@cnc.ToText()
                                     </div>
                                 }
@@ -299,6 +299,10 @@
                             <div class="wide"><dt>最近更新</dt><dd>@Ago(plc.LastPublishedAt)</dd></div>
                         </dl>
 
+                        @if (plc.ActiveAlarm is { } alarm)
+                        {
+                            <div class="card-error"><span class="alert-icon">⚠</span> 警報：@alarm</div>
+                        }
                         @if (plc.LastError is not null)
                         {
                             <div class="card-error"><span class="alert-icon">⚠</span> @plc.LastError</div>
