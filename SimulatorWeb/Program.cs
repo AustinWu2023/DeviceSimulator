@@ -1,0 +1,82 @@
+using Microsoft.AspNetCore.Rewrite;
+using System.Text.Json.Serialization;
+using EnergyMeterSimulator;
+using FastEndpoints;
+using FastEndpoints.Swagger;
+using ItriCncSimulator;
+using SimulatorWeb.Components;
+using MqttBrokerManagement;
+
+// WebApplication 預設會依序載入 appsettings.json、appsettings.{環境}.json、環境變數（環境變數優先）
+var builder = WebApplication.CreateBuilder(args);
+
+// 共用的 MQTT 連線管理
+builder.Services.AddMqttBrokerManagement(builder.Configuration);
+
+// 模擬模組：新增模組時在這裡註冊
+builder.Services.AddItriCncSimulator(builder.Configuration);
+builder.Services.AddEnergyMeterSimulator(builder.Configuration);
+
+// Web UI（Blazor Server）
+builder.Services.AddRazorComponents()
+    .AddInteractiveServerComponents();
+builder.Services.AddScoped<SimulatorWeb.Components.Shared.ToastService>();
+
+// REST API（FastEndpoints）+ Swagger 文件
+builder.Services.AddFastEndpoints()
+    .SwaggerDocument(o =>
+    {
+        o.EnableJWTBearerAuth = false; // 目前不需登入
+        o.AutoTagPathSegmentIndex = 0; // 標籤由各端點自行指定
+        o.ShortSchemaNames = true;
+        o.DocumentSettings = s =>
+        {
+            s.Title = "DeviceSimulator API";
+            s.Version = "v1";
+            s.Description = "ITRI 設備與電流環的模擬控制，與 Web UI 共用同一份資料。";
+        };
+    });
+
+var app = builder.Build();
+
+// API 改名：/api/current-loops → /api/power-analyzers、/api/brokers → /api/mqtt-brokers。
+// 舊網址在伺服器內部改寫到新網址，不用轉址，避免既有呼叫端的 POST、PUT 被 HTTP 用戶端改成 GET。
+// 改寫必須在比對路由之前，所以明確呼叫 UseRouting。
+app.UseRewriter(new RewriteOptions()
+    .AddRewrite(@"^api/current-loops(/.*)?$", "api/power-analyzers$1", skipRemainingRules: true)
+    .AddRewrite(@"^api/brokers(/.*)?$", "api/mqtt-brokers$1", skipRemainingRules: true));
+app.UseRouting();
+
+app.UseAntiforgery();
+app.MapStaticAssets(); // .NET 9+：靜態檔帶指紋與壓縮
+
+// API：/api/...，Swagger UI：/swagger
+app.UseFastEndpoints(c =>
+    {
+        c.Endpoints.RoutePrefix = "api";
+        c.Serializer.Options.Converters.Add(new JsonStringEnumConverter());
+        c.Errors.UseProblemDetails();
+    })
+    .UseSwaggerGen();
+
+// 戰情看板已改為首頁，保留舊網址給既有書籤使用
+app.MapGet("/dashboard", () => Results.Redirect("/")).ExcludeFromDescription();
+
+// 頁面改名，保留舊網址給既有書籤使用
+app.MapGet("/current-loops", () => Results.Redirect("/power-analyzers")).ExcludeFromDescription();
+app.MapGet("/brokers", () => Results.Redirect("/mqtt-brokers")).ExcludeFromDescription();
+
+app.MapRazorComponents<App>()
+    .AddInteractiveServerRenderMode();
+
+//如需除錯，可取消註解下列兩行，輸出目前的設定內容
+// var cfgDump = ((IConfigurationRoot)app.Services.GetRequiredService<IConfiguration>()).GetDebugView();
+// app.Logger.LogInformation("CONFIG DUMP:\n{dump}", cfgDump);
+
+//輸出目前所用的MQTT設定
+var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Boot");
+logger.LogInformation("Environment = {env}", app.Environment.EnvironmentName);
+logger.LogInformation("MQTT Host   = {host}", builder.Configuration["MQTT:Host"]);
+logger.LogInformation("BasePrefix  = {pfx}", builder.Configuration["MQTT:BaseTopicPrefix"]);
+
+app.Run();

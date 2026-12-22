@@ -1,0 +1,111 @@
+using System.Net;
+using System.Text.Json;
+
+namespace SimulatorWeb.Tests;
+
+/// <summary>
+/// 固定對外的網址與欄位名稱。這裡的測試失敗，代表既有的呼叫端也會壞掉：
+/// 確定要變更時，先通知使用者，再一起修改這裡與 docs/api.md。
+/// </summary>
+public class ApiContractTests : ApiTest
+{
+    [Fact]
+    public async Task Routes_do_not_change()
+    {
+        var swagger = await GetJson("/swagger/v1/swagger.json");
+
+        var routes = swagger.GetProperty("paths").EnumerateObject()
+            .SelectMany(path => path.Value.EnumerateObject().Select(m => $"{m.Name.ToUpperInvariant()} {path.Name}"));
+
+        Assert.Equal(
+        [
+            "DELETE /api/devices/{id}",
+            "DELETE /api/mqtt-brokers/{id}",
+            "DELETE /api/power-analyzers/{id}",
+            "GET /api/devices",
+            "GET /api/devices/{id}",
+            "GET /api/mqtt-brokers",
+            "GET /api/mqtt-brokers/{id}",
+            "GET /api/power-analyzers",
+            "GET /api/power-analyzers/{id}",
+            "GET /api/status",
+            "POST /api/devices",
+            "POST /api/devices/{id}/alarm",
+            "POST /api/devices/{id}/clear-alarm",
+            "POST /api/devices/{id}/disable",
+            "POST /api/devices/{id}/enable",
+            "POST /api/devices/{id}/pause",
+            "POST /api/devices/{id}/start",
+            "POST /api/devices/{id}/stop",
+            "POST /api/mqtt-brokers",
+            "POST /api/power-analyzers",
+            "POST /api/power-analyzers/{id}/disable",
+            "POST /api/power-analyzers/{id}/enable",
+            "POST /api/power-analyzers/{id}/off",
+            "POST /api/power-analyzers/{id}/run",
+            "POST /api/power-analyzers/{id}/standby",
+            "PUT /api/devices/{id}",
+            "PUT /api/mqtt-brokers/{id}",
+            "PUT /api/power-analyzers/{id}"
+        ], routes.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Response_fields_do_not_change()
+    {
+        var device = await Post("/api/devices", 201, new { name = "CNC-01" });
+        var loop = await Post("/api/power-analyzers", 201, new { name = "meter-01" });
+        var broker = await GetJson($"/api/mqtt-brokers/{Guid.Empty}");
+
+        AssertFields(device, "id", "name", "topicPrefix", "baseTopic", "brokerId", "brokerName", "intervalSeconds",
+            "state", "partCount", "publishEnabled", "activeAlarm", "lastPublishedAt", "lastError", "lastMessages");
+        AssertFields(loop, "id", "name", "topicPrefix", "topic", "brokerId", "brokerName", "intervalSeconds",
+            "voltage", "runningCurrent", "standbyCurrent", "reversed", "state", "publishEnabled", "totalEnergy",
+            "lastPublishedAt", "lastError", "lastMessage");
+        AssertFields(broker, "id", "name", "host", "port", "username", "hasPassword", "useTls", "allowUntrustedCertificate", "defaultTopicPrefix",
+            "isSystem", "connected", "lastError", "connectedSince", "deviceCount");
+        AssertFields(await GetJson("/api/status"), "brokersConnected", "brokersTotal", "brokers",
+            "defaultIntervalSeconds", "deviceCount", "runningCount", "currentLoopCount");
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/?tab=power-analyzers")]
+    [InlineData("/?tab=current-loops")] // 舊網址，大螢幕可能還在用
+    [InlineData("/itri-devices")]
+    [InlineData("/power-analyzers")]
+    [InlineData("/mqtt-brokers")]
+    public async Task Pages_open(string url)
+    {
+        await Post("/api/devices", 201, new { name = "CNC-01" });
+        await Post("/api/power-analyzers", 201, new { name = "meter-01" });
+
+        using var response = await Http.GetAsync(url);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("DeviceSimulator", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Old_dashboard_url_redirects_to_home()
+    {
+        using var response = await Http.GetAsync("/dashboard");
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/", response.Headers.Location!.ToString());
+    }
+
+    [Theory]
+    [InlineData("/current-loops", "/power-analyzers")]
+    [InlineData("/brokers", "/mqtt-brokers")]
+    public async Task Old_page_urls_redirect_to_new_ones(string oldUrl, string newUrl)
+    {
+        using var response = await Http.GetAsync(oldUrl);
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal(newUrl, response.Headers.Location!.ToString());
+    }
+
+    private static void AssertFields(JsonElement json, params string[] expected) =>
+        Assert.Equal(expected, json.EnumerateObject().Select(p => p.Name));
+}

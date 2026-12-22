@@ -1,0 +1,89 @@
+@using System.Globalization
+@using System.Text
+@* 最近 5 分鐘的電流曲線。只畫已成功發送的讀值，中斷的期間留空。滑鼠與鍵盤的讀值提示由 app.js 處理，不需往返伺服器。 *@
+
+<div class="current-chart" tabindex="0" role="img" aria-label="@Summary" data-now="@Now.ToUnixTimeMilliseconds()" data-points="@_points">
+    <div class="chart-plot">
+        <svg viewBox="0 0 @Width @Height" preserveAspectRatio="none" aria-hidden="true">
+            <path class="chart-area" d="@_area" />
+            <path class="chart-axis" d="M0 @Height H@(Width)" />
+            <path class="chart-limit" d="M0 @F(Y(LimitAmps)) H@(Width)" />
+            <path class="chart-line" d="@_line" />
+            @if (_end is not null)
+            {
+                <path class="chart-end-ring" d="@_end" />
+                <path class="chart-end" d="@_end" />
+            }
+        </svg>
+        <div class="chart-cross"></div>
+        <div class="chart-tip"></div>
+        @if (_points.Length == 0)
+        {
+            <div class="chart-empty">最近 5 分鐘沒有資料</div>
+        }
+    </div>
+    <div class="chart-labels" aria-hidden="true">
+        <span>5 分鐘前</span>
+        <span class="chart-limit-label">最大 @LimitAmps.ToString("0.##") A</span>
+        <span>現在</span>
+    </div>
+</div>
+
+@code {
+    // 座標只是比例，實際寬度隨卡片縮放；線寬不受縮放影響（見 app.css 的 vector-effect）
+    private const int Width = 300;
+    private const int Height = 64;
+
+    [Parameter, EditorRequired] public IReadOnlyList<CurrentSample> Samples { get; set; } = [];
+    [Parameter, EditorRequired] public DateTimeOffset Now { get; set; }
+
+    /// <summary>設定的運轉最大電流，畫成虛線</summary>
+    [Parameter, EditorRequired] public double LimitAmps { get; set; }
+
+    [Parameter, EditorRequired] public int IntervalMs { get; set; }
+
+    private double _scale = 1; // 縱軸上限（A）
+    private string _line = "", _area = "", _points = "";
+    private string? _end;
+
+    private string Summary { get; set; } = "";
+
+    protected override void OnParametersSet()
+    {
+        var visible = Samples.Where(s => Now - s.At <= EnergyMeter.HistoryWindow).ToList();
+        // 調低最大電流後，曲線上仍可能有超過上限的舊讀值
+        _scale = Math.Max(LimitAmps, visible.Count == 0 ? 0 : visible.Max(s => s.Amps)) * 1.1;
+
+        var maxGap = TimeSpan.FromMilliseconds(IntervalMs * 2.5); // 超過代表中間有漏掉的發送
+        StringBuilder line = new(), area = new(), points = new();
+        for (var i = 0; i < visible.Count; i++)
+        {
+            var s = visible[i];
+            var (x, y) = (F(X(s.At)), F(Y(s.Amps)));
+            var starts = i == 0 || s.At - visible[i - 1].At > maxGap;
+            var ends = i == visible.Count - 1 || visible[i + 1].At - s.At > maxGap;
+
+            line.Append(starts ? $"M{x} {y}" : "").Append($"L{x} {y}"); // 只有一點時畫出圓點
+            if (starts) area.Append($"M{x} {Height}");
+            area.Append($"L{x} {y}");
+            if (ends) area.Append($"V{Height}Z");
+            points.Append(points.Length == 0 ? "" : ";")
+                .Append($"{F((Now - s.At).TotalSeconds)},{F(s.Amps)},{F(s.Watts)}");
+        }
+        (_line, _area, _points) = (line.ToString(), area.ToString(), points.ToString());
+
+        _end = visible.Count > 0 && Now - visible[^1].At <= maxGap
+            ? $"M{F(X(visible[^1].At))} {F(Y(visible[^1].Amps))}h0"
+            : null;
+        Summary = visible.Count == 0
+            ? "最近 5 分鐘沒有電流資料"
+            : $"最近 5 分鐘電流曲線，最低 {visible.Min(s => s.Amps):0.00} A，最高 {visible.Max(s => s.Amps):0.00} A";
+    }
+
+    private double X(DateTimeOffset at) =>
+        Width * (1 - Math.Clamp((Now - at) / EnergyMeter.HistoryWindow, 0, 1));
+
+    private double Y(double amps) => Height * (1 - amps / _scale);
+
+    private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

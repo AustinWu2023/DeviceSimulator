@@ -1,0 +1,208 @@
+# REST API 與 MQTT 訊息格式
+
+## REST API（FastEndpoints）
+
+- 與 Web UI 共用同一份資料，在畫面或 API 操作的結果會即時同步。
+- 不需登入。
+- Swagger 文件：`http://<host>:<port>/swagger`（每個欄位都有說明，可直接在頁面上試打）。
+- 錯誤回應格式為 RFC 7807 Problem Details：驗證失敗回 400（`detail` 為錯誤訊息），找不到資源回 404。
+
+### 服務狀態
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| GET | `/api/status` | 各 MQTT 連線狀態、ITRI 設備總數與生產中台數、電流環總數（`currentLoopCount`）、新增 ITRI 設備的預設發送間隔 |
+
+### ITRI 設備
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| GET | `/api/devices` | 列出所有設備 |
+| GET | `/api/devices/{id}` | 取得單一設備（含最近一次發送的訊息 `lastMessages`） |
+| POST | `/api/devices` | 新增設備，回 201 |
+| PUT | `/api/devices/{id}` | 編輯設備（不帶的欄位維持原值；生產狀態與 PartCount 不受影響） |
+| DELETE | `/api/devices/{id}` | 刪除設備，回 204 |
+| POST | `/api/devices/{id}/start` | 開始 / 繼續生產（已停止發送時不做任何事） |
+| POST | `/api/devices/{id}/pause` | 暫停生產 |
+| POST | `/api/devices/{id}/stop` | 生產結束（PartCount 歸零） |
+| POST | `/api/devices/{id}/alarm` | 觸發警報，帶 `code`（見下表）；生產不會停止，已停止發送時不做任何事 |
+| POST | `/api/devices/{id}/clear-alarm` | 解除警報 |
+| POST | `/api/devices/{id}/disable` | 停止發送（模擬關機：送出 `IsConnected = false` 後不再發送，生產中會先暫停） |
+| POST | `/api/devices/{id}/enable` | 開啟發送 |
+
+新增 / 編輯的欄位（全部可省略）：
+
+| 欄位 | 說明 |
+|---|---|
+| `name` | 設備名稱，不可包含 `/ + #`，最多 100 字；新增時留空會自動命名為 `Mock-CNC-xx` |
+| `brokerId` | MQTT 連線 Id，不帶則使用預設連線（`00000000-0000-0000-0000-000000000000`） |
+| `topicPrefix` | Topic 前綴，不可包含 `+ #`；新增時不帶則使用該連線的預設前綴，傳空字串代表不加前綴 |
+| `intervalSeconds` | 發送間隔（秒），1～3600；新增時不帶則使用設定檔的預設值 |
+
+同一個 MQTT 連線內 Topic（前綴 + 名稱）不可重複，不同連線可以使用相同 Topic。
+
+可觸發的警報，警報碼與訊息為自訂的範例：
+
+| `code` | 等級 | 訊息 |
+|---|---|---|
+| `2001` | EX 外部警報 | DOOR OPEN |
+| `2002` | EX 外部警報 | COOLANT LEVEL LOW |
+| `2003` | EX 外部警報 | SPINDLE OVERHEAT |
+| `2004` | EX 外部警報 | LUBRICATION PRESSURE LOW |
+| `3001` | PS 程式警報 | 找不到加工程式 |
+| `3002` | PS 程式警報 | 刀具編號不存在 |
+| `4001` | OT 超程警報 | X 軸超出正向行程 |
+| `4002` | OT 超程警報 | X 軸超出負向行程 |
+
+每台設備同時只有一個警報，已有警報時再觸發會換成新的。回應的 `activeAlarm` 是發生中的警報，沒有時為 null。
+
+### 電流環
+
+> 舊網址 `/api/current-loops/...` 仍可呼叫，與 `/api/power-analyzers/...` 是同一組 API（伺服器內部改寫，不轉址），新的呼叫端請使用 `/api/power-analyzers`。回應欄位名稱不變。
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| GET | `/api/power-analyzers` | 列出所有電流環 |
+| GET | `/api/power-analyzers/{id}` | 取得單一電流環（含最近一次發送的訊息 `lastMessage`） |
+| POST | `/api/power-analyzers` | 新增電流環，回 201 |
+| PUT | `/api/power-analyzers/{id}` | 編輯電流環（不帶的欄位維持原值；用電狀態與累計用電量不受影響） |
+| DELETE | `/api/power-analyzers/{id}` | 刪除電流環，回 204 |
+| POST | `/api/power-analyzers/{id}/run`、`/standby`、`/off` | 切換為運轉、待機、停機 |
+| POST | `/api/power-analyzers/{id}/disable`、`/enable` | 停止、開啟發送（模擬電表斷線；斷線期間累計用電量仍會變動） |
+
+新增 / 編輯的欄位（全部可省略）：
+
+| 欄位 | 說明 |
+|---|---|
+| `name` | 電流環名稱；新增時留空會自動命名為 `meter-xx` |
+| `brokerId` | MQTT 連線 Id，不帶則使用預設連線 |
+| `topicPrefix` | Topic 前綴；新增時不帶則由連線的預設前綴推算：在後面加上 `/finder` |
+| `intervalSeconds` | 發送間隔（秒），1～3600，預設 3 |
+| `voltage` | 標稱電壓（V），100～440，預設 220 |
+| `runningCurrent`、`standbyCurrent` | 運轉時的最大電流、待機電流（A），預設 10、1.5；運轉電流上限 100，待機電流不可超過運轉電流 |
+| `reversed` | 是否反接，預設 false |
+| `initialEnergy` | 起始累計用電量（kWh），預設 0，只有新增時可設定 |
+
+### MQTT 連線
+
+> 舊網址 `/api/brokers/...` 仍可呼叫，與 `/api/mqtt-brokers/...` 是同一組 API（伺服器內部改寫，不轉址），新的呼叫端請使用 `/api/mqtt-brokers`。回應欄位名稱不變。
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| GET | `/api/mqtt-brokers` | 列出所有 MQTT 連線（含連線狀態、使用中的設備與電流環總數 `deviceCount`，不含密碼） |
+| GET | `/api/mqtt-brokers/{id}` | 取得單一 MQTT 連線 |
+| POST | `/api/mqtt-brokers` | 新增 MQTT 連線，新增後立即在背景連線 |
+| PUT | `/api/mqtt-brokers/{id}` | 編輯 MQTT 連線（不帶的欄位維持原值；不帶密碼維持原密碼，傳空字串代表清除） |
+| DELETE | `/api/mqtt-brokers/{id}` | 刪除 MQTT 連線（仍有 ITRI 設備或電流環使用時回 400） |
+
+欄位：`name`（不可重複）、`host`、`port`（預設 1883）、`username`、`password`、`useTls`、`allowUntrustedCertificate`（TLS 時不驗證伺服器憑證，自簽憑證用，預設 false）、`defaultTopicPrefix`。
+設定檔中的預設連線（Id 全為 0）不可透過 API 修改或刪除。
+
+### 範例
+
+```bash
+# 新增設備
+curl -X POST http://localhost:9200/api/devices \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"CNC-07","topicPrefix":"factory/line1","intervalSeconds":1}'
+
+# 開始生產 / 暫停 / 結束
+curl -X POST http://localhost:9200/api/devices/{id}/start
+curl -X POST http://localhost:9200/api/devices/{id}/pause
+curl -X POST http://localhost:9200/api/devices/{id}/stop
+
+# 觸發警報 / 解除警報
+curl -X POST http://localhost:9200/api/devices/{id}/alarm \
+  -H 'Content-Type: application/json' \
+  -d '{"code":"2001"}'
+curl -X POST http://localhost:9200/api/devices/{id}/clear-alarm
+
+# 新增電流環，再切換為運轉
+curl -X POST http://localhost:9200/api/power-analyzers \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"meter-01","topicPrefix":"factory/line1/finder","intervalSeconds":3,"runningCurrent":10,"standbyCurrent":1.5}'
+curl -X POST http://localhost:9200/api/power-analyzers/{id}/run
+
+# 新增 MQTT 連線
+curl -X POST http://localhost:9200/api/mqtt-brokers \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Line 2","host":"mqtt.example.com","port":1883,"username":"user","password":"secret","defaultTopicPrefix":"factory/line2"}'
+
+# 把設備改發送到其他連線
+curl -X PUT http://localhost:9200/api/devices/{id} \
+  -H 'Content-Type: application/json' \
+  -d '{"brokerId":"<連線 Id>"}'
+```
+
+## MQTT 訊息格式
+
+### ITRI 設備
+
+每台設備每次發送 11 則訊息，Topic 根路徑為 `{Topic 前綴}/{設備名稱}`：
+
+```mermaid
+flowchart LR
+    Root["{Topic 前綴}/{設備名稱}"] --> IC["IsConnected"]
+    Root --> C["controller"]
+    C --> M["operatingmode"]
+    C --> S["operatingstatus"]
+    C --> P["partcount"]
+    C --> O["operationtime"]
+    C --> CT["cycletime"]
+    C --> R["runtime"]
+    C --> A["alarmstatus"]
+    C --> L["log"] --> AH["alarmhistory"]
+    C --> PG["program"]
+    C --> CB["currentblock"]
+```
+
+
+| Topic | 型別 | 範例 | 說明 |
+|---|---|---|---|
+| `…/IsConnected` | bool | `true` | 控制器是否連線，固定為 true；停止發送時最後一次為 false |
+| `…/controller/operatingmode` | int | `2` | 加工模式：0 JOG（寸動）、1 MDI（手動）、2 MEM（自動） |
+| `…/controller/operatingstatus` | int | `2` | 運行狀態：0 準備就緒（待機）、1 暫停中、2 運行中（生產中） |
+| `…/controller/partcount` | int | `128` | 累計完工次數，依生產控制計算 |
+| `…/controller/operationtime` | string | `19:06:57` | 累積加工時間，只有生產中才增加，生產結束不歸零 |
+| `…/controller/cycletime` | string | `00:01:27` | 單次加工時間（生產中隨機，待機 / 暫停時固定） |
+| `…/controller/runtime` | string | `20:30:37` | 累計開機時間，發送開啟期間持續增加 |
+| `…/controller/alarmstatus` | bool | `false` | 是否有警報，由使用者觸發與解除，與生產狀態無關 |
+| `…/controller/log/alarmhistory` | string | `2026-01-01 10:00:00.000\| 2003\| EX \|  SPINDLE OVERHEAT;2026-01-01 10:05:00.000\| 3001\| PS \| 找不到加工程式` | 警報紀錄，格式同實際設備，見下方說明；解除後仍保留，尚未發生過時為空字串 |
+| `…/controller/program` | string | `O1001` | 加工程式名稱，每次從待機開始生產時更換 |
+| `…/controller/currentblock` | string | `G01 X100. F500` | 當前執行的 NC code，生產中每秒換一行，暫停時固定，待機時為空字串 |
+
+- alarmhistory 照實際 ITRI 設備的格式：
+  - 每筆為「時間\| 警報碼\| 等級 \| 訊息」，欄位前後的空白照實際設備：警報碼前一個空白，等級前後各一個空白，EX 的訊息前兩個空白，其他等級一個空白。
+  - 時間為台灣時間，毫秒固定為 `.000`。
+  - 等級為 `EX`（外部警報）、`PS`（程式警報）、`OT`（超程警報）。
+  - 多筆以 `;` 分隔，最後一筆後面沒有 `;`。**最舊的在最前面**，新警報接在最後面；最多 10 筆（實際設備為 50 筆），滿了之後排除最前面最早的。
+- 除了 `IsConnected`，Topic 一律全小寫。這是 ITRI 設備實際的格式，不套用本專案的命名規範；MQTT Topic 會區分大小寫，改成駝峰下游會收不到。
+- Payload 是純文字（數字、`true` / `false`、字串），字串不加雙引號，時間欄位為 .NET `TimeSpan` 字串格式（`[d.]hh:mm:ss[.fffffff]`）。
+- 編碼為 UTF-8，中文直接輸出，不轉成 `\uXXXX`。
+- QoS 0，retain = false。
+- 訂閱範例：
+
+```bash
+mosquitto_sub -h <host> -p 1883 -u <帳號> -P <密碼> -t 'factory/line1/CNC-07/#' -v
+```
+
+### 電流環
+
+每個電流環每次發送一則 JSON，Topic 為 `{Topic 前綴}/{電流環名稱}`，例：`factory/line1/finder/meter-01`。
+
+```json
+{"ts":"2026-12-17T04:30:00.1234567+00:00","voltage":221.3,"current":10342,"powerConsumption":2036.9,"powerFactor":0.89,"totalEnergy":1234.567891,"frequence":60.01}
+```
+
+| 欄位 | 單位 | 說明 |
+|---|---|---|
+| `ts` | | 量測時間（UTC，.NET round-trip 格式） |
+| `voltage` | V | 電壓 |
+| `current` | **mA** | 電流；畫面與 API 設定用的是 A，發送時才換算成 mA。反接時仍為正值 |
+| `powerConsumption` | W | 有效功率；反接時為負值 |
+| `powerFactor` | | 功率因數；停機時為 0，反接時為負值 |
+| `totalEnergy` | kWh | 累計用電量，不歸零；反接時遞減 |
+| `frequence` | Hz | 頻率，欄位名稱刻意維持此拼法 |
+
+- 單位（mA、W、kWh）與 Finder 6M.Tx 的 Modbus 規格一致。
+- QoS 0，retain = false。

@@ -1,0 +1,20 @@
+services:
+  mockcncserver:
+    image: ${IMAGE_NAME:-mockcncserver}:${IMAGE_TAG:-dev}   # 由 Makefile 注入
+    container_name: ${CONTAINER_NAME:-mockcnc}              # 由 Makefile 注入
+    restart: unless-stopped
+
+    # 各環境的 env_file 放在 override 檔（docker-compose.dev.yml）
+    # env_file 與 environment 只放「共用的」再打開
+    # env_file:
+    #   - ./SimulatorWeb/envs/dev.env
+    # environment:
+    #   ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+    #   DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-Development}
+
+    # 保存 Web UI 新增的模擬設備（/app/data/devices）
+    volumes:
+      - mockcnc-data:/app/data
+
+volumes:
+  mockcnc-data:

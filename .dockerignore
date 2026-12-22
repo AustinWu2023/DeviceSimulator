@@ -1,0 +1,12 @@
+# 本機執行時產生的存檔：含設備與 MQTT 密碼（明文），不可包進映像
+SimulatorWeb/data/
+
+# 本機建置產物
+**/bin/
+**/obj/
+
+# 版本控制與 IDE
+.git/
+.vs/
+.vscode/
+.idea/

@@ -1,0 +1,24 @@
+@* MQTT 連線摘要：點擊進入 MQTT Broker 頁。Brokers 由父頁面每秒更新後傳入。 *@
+<a href="mqtt-brokers" class="mqtt-summary @Level @(Dark ? "dark" : null)" title="MQTT Broker">
+    <span class="icon">@(Level == "good" ? "●" : Level == "warning" ? "▲" : "✕")</span>
+    @if (Brokers.Count == 1)
+    {
+        <span>MQTT @(_connected == 1 ? "已連線" : "未連線")</span>
+        <code>@Brokers[0].Address</code>
+    }
+    else
+    {
+        <span>MQTT 連線 @_connected / @Brokers.Count</span>
+    }
+</a>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<BrokerSnapshot> Brokers { get; set; } = [];
+    [Parameter] public bool Dark { get; set; }
+
+    private int _connected;
+
+    private string Level => _connected == Brokers.Count ? "good" : _connected == 0 ? "critical" : "warning";
+
+    protected override void OnParametersSet() => _connected = Brokers.Count(b => b.IsConnected);
+}

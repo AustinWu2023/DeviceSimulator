@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>dotnet-DeviceSimulator-5c32f864-c458-4753-af2a-11d2e16167e3</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="DotNetEnv" Version="3.1.1" />
+    <PackageReference Include="FastEndpoints" Version="9.0.0" />
+    <PackageReference Include="FastEndpoints.Swagger" Version="9.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EnergyMeterSimulator\EnergyMeterSimulator.csproj" />
+    <ProjectReference Include="..\ItriCncSimulator\ItriCncSimulator.csproj" />
+    <ProjectReference Include="..\MqttBrokerManagement\MqttBrokerManagement.csproj" />
+  </ItemGroup>
+
+</Project>

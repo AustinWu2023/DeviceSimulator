@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "layout": {
+    "mode": "auto"
+  },
+  "meta": {
+    "title": "DeviceSimulator 模組關係",
+    "locale": "zh-TW",
+    "output": "modules.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "mode": "hidden"
+    }
+  },
+  "components": [
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "SimulatorWeb",
+      "sublabel": "畫面、API、啟動"
+    },
+    {
+      "id": "itri",
+      "type": "backend",
+      "label": "ItriCncSimulator",
+      "sublabel": "ITRI 設備"
+    },
+    {
+      "id": "loop",
+      "type": "backend",
+      "label": "EnergyMeterSimulator",
+      "sublabel": "電流環"
+    },
+    {
+      "id": "new",
+      "type": "backend",
+      "label": "新模組",
+      "sublabel": "未來新增的設備類型"
+    },
+    {
+      "id": "mqtt",
+      "type": "messagebus",
+      "label": "MqttBrokerManagement",
+      "sublabel": "MQTT 連線（共用）"
+    },
+    {
+      "id": "broker",
+      "type": "external",
+      "label": "MQTT Broker",
+      "sublabel": "下游系統由此接收"
+    }
+  ],
+  "connections": [
+    {
+      "id": "w-i",
+      "from": "web",
+      "to": "itri",
+      "label": "註冊、操作",
+      "variant": "emphasis"
+    },
+    {
+      "id": "w-l",
+      "from": "web",
+      "to": "loop",
+      "label": "註冊、操作",
+      "variant": "emphasis"
+    },
+    {
+      "id": "w-n",
+      "from": "web",
+      "to": "new",
+      "label": "待新增",
+      "variant": "dashed"
+    },
+    {
+      "id": "i-m",
+      "from": "itri",
+      "to": "mqtt",
+      "label": "11 個 Topic"
+    },
+    {
+      "id": "l-m",
+      "from": "loop",
+      "to": "mqtt",
+      "label": "一則 JSON"
+    },
+    {
+      "id": "n-m",
+      "from": "new",
+      "to": "mqtt",
+      "variant": "dashed"
+    },
+    {
+      "id": "m-b",
+      "from": "mqtt",
+      "to": "broker",
+      "label": "發送",
+      "variant": "emphasis"
+    }
+  ]
+}

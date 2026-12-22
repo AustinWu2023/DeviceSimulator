@@ -1,0 +1,19 @@
+@* 戰情看板依 MQTT 連線（環境）篩選，只有一個連線時不顯示 *@
+@if (Brokers.Count > 1)
+{
+    <select class="dash-select" aria-label="依 MQTT 連線篩選" value="@Value" @onchange="e => ValueChanged.InvokeAsync(e.Value?.ToString() ?? string.Empty)">
+        <option value="">所有 MQTT 連線</option>
+        @foreach (var b in Brokers)
+        {
+            <option value="@b.Id">@b.Name · @b.Host</option>
+        }
+    </select>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<BrokerSnapshot> Brokers { get; set; } = [];
+
+    /// <summary>選取的連線 Id，空字串代表全部</summary>
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+}

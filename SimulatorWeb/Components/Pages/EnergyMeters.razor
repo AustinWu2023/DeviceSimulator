@@ -1,0 +1,346 @@
+@page "/power-analyzers"
+@inherits LivePageBase
+@inject EnergyMeterManager Meters
+@inject MqttBrokerManager Brokers
+@inject IOptions<EnergyMeterOptions> MeterOptions
+@inject ToastService Toasts
+
+<PageTitle>電流環 - DeviceSimulator</PageTitle>
+
+<div class="container">
+
+<header class="page-header">
+    <div>
+        <h1>電流環</h1>
+        <p class="muted">模擬 Finder 電表，依設定的間隔把電壓、電流、功率與累計用電量發送到 MQTT。</p>
+    </div>
+    <div class="header-actions">
+        <MqttSummary Brokers="_brokers" />
+        <button class="primary" @onclick="OpenAdd">＋ 新增電流環</button>
+    </div>
+</header>
+
+<section class="card">
+    @if (_meters.Count == 0)
+    {
+        <div class="empty-state">
+            <div class="empty-icon" aria-hidden="true">⚡</div>
+            <h3>還沒有電流環</h3>
+            <p class="muted">新增後會以待機狀態開始發送，再切換成運轉即可模擬機台用電。</p>
+            <button class="primary" @onclick="OpenAdd">＋ 新增第一個電流環</button>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+        <table class="devices responsive current-loops">
+            <thead>
+                <tr>
+                    <th>電流環</th>
+                    <th>MQTT 連線</th>
+                    <th>發送</th>
+                    <th>用電狀態</th>
+                    <th class="num">電流</th>
+                    <th class="num">功率</th>
+                    <th class="num">累計用電量</th>
+                    <th>最近發送</th>
+                    <th class="col-actions">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var m in _meters)
+                {
+                    var expanded = _expanded.Contains(m.Id);
+                    <tr class="@(m.Id == HighlightId ? "highlight" : null) @(m.PublishEnabled ? null : "off")" @key="m.Id">
+                        <td data-label="設備">
+                            <div class="name">@m.Settings.Name@(m.Settings.Reversed ? "（反接）" : "")</div>
+                            <code class="topic">@m.Settings.Topic</code>
+                        </td>
+                        <td data-label="MQTT 連線">
+                            <span class="broker-name">
+                                @if (Brokers.IsConnected(m.Settings.BrokerId)) { <span class="ok" aria-label="已連線">●</span> }
+                                else { <span class="bad" aria-label="未連線">✕</span> }
+                                @m.BrokerName
+                            </span>
+                        </td>
+                        <td data-label="發送">
+                            <button type="button" role="switch" class="switch @(m.PublishEnabled ? "on" : null)"
+                                    aria-checked="@(m.PublishEnabled ? "true" : "false")" aria-label="@m.Settings.Name 發送資料"
+                                    title="@(m.PublishEnabled ? "發送中，點一下停止發送（模擬電表斷線）" : "已停止發送，點一下開啟")"
+                                    @onclick="() => TogglePublishing(m)">
+                                <span class="switch-track"><span class="switch-thumb"></span></span>
+                                <span class="switch-text">@(m.PublishEnabled ? "開" : "關")</span>
+                            </button>
+                        </td>
+                        <td data-label="用電狀態"><span class="badge @StateClass(m.State)">@m.State.ToText()</span></td>
+                        <td data-label="電流" class="num">@(m.LastData is { } c ? $"{c.Current / 1000:0.00} A" : "—")</td>
+                        <td data-label="功率" class="num">@(m.LastData is { } p ? $"{p.PowerConsumption:N0} W" : "—")</td>
+                        <td data-label="累計用電量" class="num">@m.TotalEnergy.ToString("N3") kWh</td>
+                        <td data-label="最近發送">
+                            @if (!m.PublishEnabled)
+                            {
+                                <span class="muted">⏻ 已停止發送</span>
+                            }
+                            else if (m.LastError is not null)
+                            {
+                                <span class="error-text" title="@m.LastError">⚠ 發送失敗</span>
+                            }
+                            else
+                            {
+                                <span class="muted">@(m.LastPublishedAt?.ToLocalTime().ToString("HH:mm:ss") ?? "—")</span>
+                            }
+                            @if (m.LastData is not null)
+                            {
+                                <button class="link" aria-expanded="@expanded" @onclick="() => ToggleDetail(m.Id)">
+                                    訊息 @(expanded ? "▴" : "▾")
+                                </button>
+                            }
+                        </td>
+                        <td class="col-actions">
+                            <div class="row-actions">
+                                <button class="start" disabled="@(m.State == LoadState.Running)" @onclick="() => Switch(m.Id, LoadState.Running)">運轉</button>
+                                <button class="pause" disabled="@(m.State == LoadState.Standby)" @onclick="() => Switch(m.Id, LoadState.Standby)">待機</button>
+                                <button class="stop" disabled="@(m.State == LoadState.Off)" @onclick="() => Switch(m.Id, LoadState.Off)">停機</button>
+                                <span class="action-sep" aria-hidden="true"></span>
+                                <button class="ghost" @onclick="() => OpenEdit(m)">編輯</button>
+                                <button class="ghost danger-text" @onclick="() => _deleteTarget = m">刪除</button>
+                            </div>
+                        </td>
+                    </tr>
+                    @if (expanded && m.LastData is { } data)
+                    {
+                        <tr class="detail">
+                            <td colspan="9">
+                                @if (m.LastError is not null)
+                                {
+                                    <p class="error-text">@m.LastError</p>
+                                }
+                                <div class="detail-title muted small">最近一次發送的訊息（電流單位為 mA）</div>
+                                <table class="messages">
+                                    <tr>
+                                        <td><code>@m.Settings.Topic</code></td>
+                                        <td><code>@MqttPayload.Serialize(data)</code></td>
+                                    </tr>
+                                </table>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+        </div>
+        <p class="list-footer muted small">共 @_meters.Count 個電流環</p>
+    }
+</section>
+
+</div>
+
+<Modal Open="_formOpen" Title="@(_editingId is null ? "新增電流環" : "編輯電流環")" OnClose="CloseForm">
+    <form class="modal-form" @onsubmit="Submit">
+        <label>
+            <span>電流環名稱</span>
+            <input @bind="_form.Name" @bind:event="oninput" placeholder="留空自動命名，例：meter-01" />
+        </label>
+        <label>
+            <span>MQTT 連線</span>
+            <select value="@_form.BrokerId" @onchange="OnBrokerChanged">
+                @foreach (var b in _brokers)
+                {
+                    <option value="@b.Id">@b.Name — @b.Address@(b.IsConnected ? "" : "（未連線）")</option>
+                }
+            </select>
+        </label>
+        <label>
+            <span>Topic 前綴</span>
+            <input @bind="_form.TopicPrefix" @bind:event="oninput" placeholder="可留空" />
+        </label>
+        <div class="form-row">
+            <label class="grow">
+                <span>電壓（V）</span>
+                <input type="number" step="any" @bind="_form.Voltage" />
+            </label>
+            <label class="grow">
+                <span>發送間隔（秒）</span>
+                <input type="number" step="any" min="1" max="@(PublishInterval.MaxMs / 1000)" @bind="_form.IntervalSeconds" />
+            </label>
+        </div>
+        <div class="form-row">
+            <label class="grow">
+                <span>運轉最大電流（A）</span>
+                <input type="number" step="any" min="0" max="@EnergyMeter.MaxCurrent" @bind="_form.RunningCurrent" />
+            </label>
+            <label class="grow">
+                <span>待機電流（A）</span>
+                <input type="number" step="any" min="0" max="@EnergyMeter.MaxCurrent" @bind="_form.StandbyCurrent" />
+            </label>
+        </div>
+        @if (_editingId is null)
+        {
+            <label>
+                <span>起始累計用電量（kWh）</span>
+                <input type="number" step="any" @bind="_form.InitialEnergy" />
+                <small class="hint">要接續真實電表時，填入它最後的讀值，避免下游算出異常的用電</small>
+            </label>
+        }
+        <label class="checkbox">
+            <input type="checkbox" @bind="_form.Reversed" />
+            <span>電流環反接（功率為負值，累計用電量遞減）</span>
+        </label>
+        <div class="topic-preview-box">
+            <div class="muted small">將發送到以下 Topic（一則 JSON）</div>
+            <code>@PreviewTopic</code>
+        </div>
+        @if (_formError is not null)
+        {
+            <p class="form-error" role="alert">@_formError</p>
+        }
+        <div class="modal-actions">
+            <button type="button" @onclick="CloseForm">取消</button>
+            <button type="submit" class="primary">@(_editingId is null ? "新增" : "儲存")</button>
+        </div>
+    </form>
+</Modal>
+
+<Modal Open="_deleteTarget is not null" Title="刪除電流環" OnClose="() => _deleteTarget = null">
+    <p>確定要刪除 <strong>@_deleteTarget?.Settings.Name</strong> 嗎？刪除後會停止發送，累計用電量也無法復原。</p>
+    <div class="modal-actions">
+        <button type="button" @onclick="() => _deleteTarget = null">取消</button>
+        <button type="button" class="danger" @onclick="ConfirmDelete">刪除</button>
+    </div>
+</Modal>
+
+@code {
+    private sealed class MeterForm
+    {
+        private static readonly EnergyMeterDefinition Defaults = new();
+
+        public string? Name { get; set; }
+        public string? TopicPrefix { get; set; }
+        public string BrokerId { get; set; } = MqttBrokerManager.DefaultBrokerId.ToString();
+        public double IntervalSeconds { get; set; }
+        public double Voltage { get; set; } = Defaults.Voltage;
+        public double RunningCurrent { get; set; } = Defaults.RunningCurrent;
+        public double StandbyCurrent { get; set; } = Defaults.StandbyCurrent;
+        public bool Reversed { get; set; }
+        public double InitialEnergy { get; set; }
+    }
+
+    private IReadOnlyList<EnergyMeterSnapshot> _meters = [];
+    private IReadOnlyList<BrokerSnapshot> _brokers = [];
+    private readonly HashSet<Guid> _expanded = [];
+    private bool _formOpen;
+    private MeterForm _form = new();
+    private Guid? _editingId;
+    private string? _formError;
+    private EnergyMeterSnapshot? _deleteTarget;
+
+    private string PreviewTopic
+    {
+        get
+        {
+            return TopicPath.Join(_form.TopicPrefix, string.IsNullOrWhiteSpace(_form.Name) ? "{電流環名稱}" : _form.Name);
+        }
+    }
+
+    protected override void Refresh()
+    {
+        _meters = Meters.GetAll();
+        _brokers = Brokers.GetAll();
+    }
+
+    private void Switch(Guid id, LoadState state)
+    {
+        Meters.SwitchTo(id, state);
+        Refresh();
+    }
+
+    private void TogglePublishing(EnergyMeterSnapshot m)
+    {
+        if ((m.PublishEnabled ? Meters.Disconnect(m.Id) : Meters.Reconnect(m.Id)) is { } result)
+        {
+            if (result.PublishEnabled) Toasts.Success($"{m.Settings.Name} 已開啟發送");
+            else Toasts.Info($"{m.Settings.Name} 已停止發送，累計用電量仍會繼續計算");
+        }
+        Refresh();
+    }
+
+    private void ToggleDetail(Guid id)
+    {
+        if (!_expanded.Remove(id)) _expanded.Add(id);
+    }
+
+    private void OpenAdd()
+    {
+        _editingId = null;
+        _formError = null;
+        _form = new MeterForm { IntervalSeconds = PublishInterval.ToSeconds(MeterOptions.Value.IntervalMs) };
+        _form.TopicPrefix = DefaultPrefixOf(_form.BrokerId);
+        _formOpen = true;
+    }
+
+    private void OpenEdit(EnergyMeterSnapshot m)
+    {
+        var s = m.Settings;
+        _editingId = m.Id;
+        _formError = null;
+        _form = new MeterForm
+        {
+            Name = s.Name,
+            TopicPrefix = s.TopicPrefix,
+            BrokerId = s.BrokerId.ToString(),
+            IntervalSeconds = PublishInterval.ToSeconds(s.IntervalMs),
+            Voltage = s.Voltage,
+            RunningCurrent = s.RunningCurrent,
+            StandbyCurrent = s.StandbyCurrent,
+            Reversed = s.Reversed
+        };
+        _formOpen = true;
+    }
+
+    private void CloseForm() => _formOpen = false;
+
+    private string DefaultPrefixOf(string brokerId) => EnergyMeterManager.DefaultPrefix(
+        _brokers.FirstOrDefault(b => b.Id.ToString() == brokerId)?.DefaultTopicPrefix);
+
+    // 切換 MQTT 連線時，若 Topic 前綴還是原連線的預設值（或空白），自動換成新連線的預設前綴
+    private void OnBrokerChanged(ChangeEventArgs e)
+    {
+        var newId = e.Value?.ToString() ?? MqttBrokerManager.DefaultBrokerId.ToString();
+        var current = TopicPath.Normalize(_form.TopicPrefix);
+        if (current.Length == 0 || current == DefaultPrefixOf(_form.BrokerId)) _form.TopicPrefix = DefaultPrefixOf(newId);
+        _form.BrokerId = newId;
+    }
+
+    private void Submit()
+    {
+        var settings = new EnergyMeterSettings(_form.Name ?? "", _form.TopicPrefix ?? "",
+            Guid.TryParse(_form.BrokerId, out var brokerId) ? brokerId : MqttBrokerManager.DefaultBrokerId,
+            PublishInterval.FromSeconds(_form.IntervalSeconds),
+            _form.Voltage, _form.RunningCurrent, _form.StandbyCurrent, _form.Reversed);
+        var isNew = _editingId is null;
+        var result = _editingId is { } id ? Meters.Update(id, settings) : Meters.Add(settings, _form.InitialEnergy);
+        _formError = result.Error;
+        if (result.Meter is { } meter)
+        {
+            _formOpen = false;
+            Toasts.Success(isNew ? $"已新增電流環 {meter.Settings.Name}" : $"已儲存 {meter.Settings.Name}");
+            Highlight(meter.Id);
+        }
+        Refresh();
+    }
+
+    private void ConfirmDelete()
+    {
+        if (_deleteTarget is null) return;
+        if (Meters.Remove(_deleteTarget.Id)) Toasts.Success($"已刪除 {_deleteTarget.Settings.Name}");
+        _deleteTarget = null;
+        Refresh();
+    }
+
+    private static string StateClass(LoadState s) => s switch
+    {
+        LoadState.Running => "running",
+        LoadState.Standby => "paused",
+        _ => "idle"
+    };
+}

@@ -1,0 +1,181 @@
+# 模擬模組：新增、修改與移除
+
+這份文件說明 DeviceSimulator 有哪些模擬模組，以及要新增、修改或移除時該改哪些地方。
+
+## 目前的模組
+
+| | ITRI 設備 | 電流環 |
+|---|---|---|
+| 模擬對象 | 工研院 CNC 模組 | Finder 電表 |
+| 專案資料夾 | `ItriCncSimulator/` | `EnergyMeterSimulator/` |
+| 註冊方法 | `AddItriCncSimulator()` | `AddEnergyMeterSimulator()` |
+| 業務規則 | `Simulation/Device.cs` | `Simulation/EnergyMeter.cs`、`Simulation/MachineLoad.cs` |
+| 管理頁 | `/itri-devices`（`ItriDevices.razor`） | `/power-analyzers`（`EnergyMeters.razor`，舊網址 `/current-loops` 會轉址） |
+| API | `/api/devices` | `/api/power-analyzers`（舊網址 `/api/current-loops` 由 `Program.cs` 改寫過來） |
+| MQTT 訊息 | 每次 11 個 Topic | 每次一則 JSON |
+| 存檔 | `data/devices/` | `data/current-loops.json` |
+| 測試 | `tests/ItriCncSimulator.Tests` | `tests/EnergyMeterSimulator.Tests` |
+
+電流環在程式內部稱為 `EnergyMeter`，對外的 API 與設定沿用 `CurrentLoop`（原因見 [architecture.md](architecture.md)）。
+
+兩個模組**互不相依**，只共用 `MqttBrokerManagement`（MQTT 連線），再由 `SimulatorWeb` 組合成同一個網站：
+
+![模組關係：SimulatorWeb 註冊並操作 ItriCncSimulator 與 EnergyMeterSimulator，兩者都透過共用的 MqttBrokerManagement 發送到 MQTT Broker；新模組以相同方式接上](images/modules.png)
+
+## 我要改哪裡
+
+| 想做的事 | 改哪裡 |
+|---|---|
+| 多一台設備或一個電流環 | **不用改程式**，在網頁上新增 |
+| 暫時不要某台設備的資料 | **不用改程式**，在網頁上關閉「發送」 |
+| 新增或修改 ITRI 的警報種類 | `ItriCncSimulator/Models/AlarmType.cs` 的 `All`，畫面會自動列出；另外更新 `DeviceContracts.cs` 的欄位說明與 [api.md](api.md) |
+| 新增 ITRI 的 MQTT 欄位 | `Models/ITRI/Controller.cs`、`Device.BuildPayload`、`TopicMessageBuilder` |
+| 調整電流環的加工循環、功率因數、電壓 | `EnergyMeterSimulator/Simulation/MachineLoad.cs` |
+| 新增電流環的 MQTT 欄位 | `Models/FinderPayload.cs`、`EnergyMeter.TakeDueMessage` |
+| 新增一種設備（例如磅秤、沖壓機） | [新增模組](#新增模組) |
+| 不再需要某一種設備 | [移除模組](#移除模組) |
+
+## 新增模組
+
+以新增「磅秤」為例，專案名稱假設為 `ScaleSimulator`。**建議複製 `EnergyMeterSimulator` 來改**，它的結構最簡單。
+
+### 1. 建立模組專案
+
+| 檔案 | 內容 | 參考 |
+|---|---|---|
+| `ScaleSimulator.csproj` | 類別庫，只參考 `MqttBrokerManagement` | `EnergyMeterSimulator.csproj` |
+| `Models/` | MQTT 訊息格式、存檔格式 | `FinderPayload.cs`、`EnergyMeterDefinition.cs` |
+| `Options/` | 預設發送間隔、存檔路徑 | `EnergyMeterOptions.cs` |
+| `Simulation/Scale.cs` | 設備實體：狀態、讀值、發送排程、設定驗證 | `EnergyMeter.cs` |
+| `Simulation/ScaleManager.cs` | 協調者：加鎖、存檔、Topic 不可重複；**必須實作 `IBrokerUsage`** | `EnergyMeterManager.cs` |
+| `Persistence/` | JSON 存檔 | `JsonFileEnergyMeterStore.cs` |
+| `ScalePublishWorker.cs` | 背景發送：繼承共用的 `PublishWorker`，只需提供資料來源 | `EnergyMeterPublishWorker.cs` |
+| `ServiceCollectionExtensions.cs` | `AddScaleSimulator()` | 同名檔案 |
+
+- 業務規則寫在實體，不要寫在 Manager 或頁面。
+- 發送間隔與 Topic 的規則用共用的 `PublishInterval`、`TopicPath`，不要重寫。
+- 頁面繼承 `LivePageBase`，就會每秒自動更新。
+- 存檔要使用新的檔名，並放在 `data/` 底下，重建容器後才會保留。
+- 沒有註冊 `IBrokerUsage` 時，使用中的 MQTT 連線會被誤刪。
+
+### 2. 加入方案
+
+```bash
+dotnet sln DeviceSimulator.sln add ScaleSimulator/ScaleSimulator.csproj tests/ScaleSimulator.Tests/ScaleSimulator.Tests.csproj
+dotnet add SimulatorWeb/SimulatorWeb.csproj reference ScaleSimulator/ScaleSimulator.csproj
+```
+
+`Dockerfile` 也要在還原步驟加一行，讓套件還原可以使用快取（漏掉仍能建置，但每次會比較慢）：
+
+```dockerfile
+COPY ./ScaleSimulator/ScaleSimulator.csproj ./ScaleSimulator/
+```
+
+### 3. 接上網站（`SimulatorWeb/`）
+
+| 檔案 | 要加什麼 |
+|---|---|
+| `Program.cs` | 呼叫 `AddScaleSimulator()`，並更新 Swagger 說明文字 |
+| `Components/_Imports.razor` | 新模組的 `@using` |
+| `Components/Pages/Scales.razor` | 管理頁 |
+| `Components/Layout/MainLayout.razor` | 選單項目 |
+| `Components/Pages/Dashboard.razor` | 頁籤、KPI 與卡片。目前的判斷只有兩個頁籤（`ShowMeters`），加第三個時要改成依 `Tab` 的值判斷 |
+| `Endpoints/Scales/` | REST API，用自己的 `Group` |
+| `Endpoints/StatusEndpoint.cs` | 設備總數 |
+| `Components/Shared/StatusDisplay.cs` | 狀態的文字與圖示 |
+| `wwwroot/app.css` | 需要時才加樣式 |
+| MQTT 連線使用中的提示 | 文字寫的是「設備或電流環」，要加上新的種類：`Components/Pages/MqttBrokers.razor`、`Endpoints/Brokers/BrokerEndpoints.cs`，以及 `MqttBrokerManagement/MqttBrokerManager.cs`（`BrokerTests.cs` 會檢查這段文字） |
+
+### 4. 測試與文件
+
+- 新增 `tests/ScaleSimulator.Tests`，至少涵蓋設定驗證、狀態切換、發送排程、存檔還原。可參考 `EnergyMeterManagerTests.cs`，共用工具在 `tests/Shared`。
+- 在 `tests/SimulatorWeb.Tests` 新增 API 測試，並把新網址加到 `ApiContractTests.cs`。
+- 更新[文件清單](#要一起更新的文件)。
+
+## 移除模組
+
+> **先確認沒有人在用。** 移除後該模組的頁面、API 與 MQTT 訊息都會消失，依賴這些資料的下游測試會收不到資料。
+>
+> 只是暫時不用時，關閉「發送」即可，不需要移除。也不要只拿掉 `Program.cs` 的註冊，**服務會無法啟動**（其他頁面與 API 仍需要它）。
+
+### 共同步驟
+
+1. 從方案與網站移除，再刪除資料夾（以電流環為例）：
+
+   ```bash
+   dotnet sln DeviceSimulator.sln remove EnergyMeterSimulator/EnergyMeterSimulator.csproj tests/EnergyMeterSimulator.Tests/EnergyMeterSimulator.Tests.csproj
+   dotnet remove SimulatorWeb/SimulatorWeb.csproj reference EnergyMeterSimulator/EnergyMeterSimulator.csproj
+   git rm -r EnergyMeterSimulator tests/EnergyMeterSimulator.Tests
+   ```
+
+2. 依下面的清單修改 `SimulatorWeb/` 與 `Dockerfile`。
+3. MQTT 連線使用中的提示寫的是「設備或電流環」，一併修改（檔案見[接上網站](#3-接上網站simulatorweb)）。
+4. 建置。漏改的程式碼會出現編譯錯誤，照著錯誤訊息補完即可。
+5. 更新[文件清單](#要一起更新的文件)。
+
+已部署環境的舊存檔會留在 volume，不會被讀取，也不影響執行。確定不需要再手動刪除。
+
+### 移除電流環
+
+| 檔案 | 要移除什麼 |
+|---|---|
+| `Dockerfile` | `EnergyMeterSimulator` 的 `COPY` |
+| `SimulatorWeb/Program.cs` | `using EnergyMeterSimulator`、`AddEnergyMeterSimulator()`、Swagger 說明文字 |
+| `Components/_Imports.razor` | 三行 `EnergyMeterSimulator.*` |
+| `Components/Layout/MainLayout.razor` | 「電流環」選單 |
+| `Components/Pages/EnergyMeters.razor` | 整個檔案 |
+| `Components/Shared/CurrentChart.razor` | 整個檔案（電流曲線） |
+| `Components/Pages/Dashboard.razor` | `EnergyMeterManager` 注入、頁籤、`else` 的電流環區塊、`_meter` 與 `Meter` 開頭的欄位與方法 |
+| `Components/Shared/StatusDisplay.cs` | `LoadState` 的方法 |
+| `Endpoints/CurrentLoops/` | 整個資料夾 |
+| `tests/SimulatorWeb.Tests/` | `CurrentLoopApiTests.cs`，以及其他檔案中用到 `power-analyzers` 的部分 |
+| `Endpoints/StatusEndpoint.cs` | `EnergyMeterManager` 與 `CurrentLoopCount` |
+| `wwwroot/app.css`、`app.js` | 「電流曲線」與「電流環」的樣式、讀值提示（不移除也不影響執行） |
+
+### 移除 ITRI 設備
+
+戰情看板首頁預設是 ITRI 頁籤，要先改成預設顯示其他模組。
+
+| 檔案 | 要移除什麼 |
+|---|---|
+| `Dockerfile` | `ItriCncSimulator` 的 `COPY` |
+| `SimulatorWeb/Program.cs` | `using ItriCncSimulator`、`AddItriCncSimulator()`、Swagger 說明文字 |
+| `Components/_Imports.razor` | 四行 `ItriCncSimulator.*` |
+| `Components/Layout/MainLayout.razor` | 「ITRI」選單 |
+| `Components/Pages/ItriDevices.razor` | 整個檔案 |
+| `Components/Pages/Dashboard.razor` | `DeviceManager` 注入、頁籤、ITRI 區塊與狀態篩選、相關欄位與方法 |
+| `Components/Shared/DeviceStatusFilter.cs` | 整個檔案 |
+| `Components/Shared/StatusDisplay.cs` | `ProductionState` 的方法 |
+| `Endpoints/Devices/` | 整個資料夾 |
+| `tests/SimulatorWeb.Tests/` | `DeviceApiTests.cs`，以及其他檔案中用到 `devices` 的部分 |
+| `Endpoints/StatusEndpoint.cs` | `DeviceManager`、`WorkerOptions`，以及 `DefaultIntervalSeconds`、`DeviceCount`、`RunningCount` |
+| `appsettings*.json`、`envs/*.env` | `Worker`、`Storage:DevicesDirectory`、`WORKER__INTERVALMS`（不移除也不影響執行） |
+
+`StatusEndpoint` 的欄位移除後，`/api/status` 的回應會改變，請先通知使用這個 API 的人。
+
+## 完成後的檢查
+
+```bash
+dotnet test DeviceSimulator.sln
+docker build -t mockcncserver:dev .
+```
+
+兩個都成功後，**用本機的 MQTT Broker**（見 [development.md](development.md#執行)）啟動並確認：
+
+- 選單與戰情看板的頁籤正確，每個頁面都能開啟。
+- `/swagger` 的 API 清單正確，`/api/status` 有回應。
+- 新增模組時：能新增設備、收到 MQTT 訊息；重啟後設備還在；使用中的 MQTT 連線不能刪除。
+- 移除模組時：其他模組的設備與發送不受影響。
+
+### 要一起更新的文件
+
+| 文件 | 內容 |
+|---|---|
+| 本文件 | 目前的模組、要修改的檔案、模組關係圖（[更新方式](development.md#更新架構圖)） |
+| [README.md](../README.md) | 簡介與功能列表 |
+| [architecture.md](architecture.md) | 架構圖、元件表、模擬流程、存檔結構 |
+| [api.md](api.md) | REST API 與 MQTT 訊息格式 |
+| [operations.md](operations.md) | 設定、日常操作、故障處理 |
+| [development.md](development.md) | 測試範圍、專案結構 |
+| [demo.md](demo.md) | 頁面清單；選單或看板有變動時重錄 GIF |
+| [deploy.md](deploy.md) | 給 AI 的規則、更新後的確認步驟 |

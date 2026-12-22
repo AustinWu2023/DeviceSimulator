@@ -1,0 +1,110 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using MqttBrokerManagement;
+
+// FastEndpoints 的設定是全域的，同時啟動多個網站會互相影響
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
+namespace SimulatorWeb.Tests;
+
+/// <summary>
+/// 在測試程式內啟動真正的網站，存檔放在暫存資料夾。
+/// 設定檔裡是共用的 MQTT Broker，所以移除背景發送（連線也由它啟動），測試不會連到任何 Broker。
+/// </summary>
+internal sealed class TestApp : WebApplicationFactory<Program>
+{
+    private readonly string _dataDirectory;
+
+    public TestApp(string dataDirectory, ManualTime time)
+    {
+        _dataDirectory = dataDirectory;
+        Time = time;
+    }
+
+    public ManualTime Time { get; }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseSetting("MQTT:Host", "127.0.0.1");
+        builder.UseSetting("MQTT:Username", "");
+        builder.UseSetting("MQTT:Password", "");
+        builder.UseSetting("MQTT:BaseTopicPrefix", "test/line1");
+        builder.UseSetting("Worker:IntervalMs", "2000");
+        builder.UseSetting("CurrentLoop:IntervalMs", "4000");
+        builder.UseSetting("Storage:BrokersFile", Path.Combine(_dataDirectory, "brokers.json"));
+        builder.UseSetting("Storage:DevicesDirectory", Path.Combine(_dataDirectory, "devices"));
+        builder.UseSetting("Storage:DevicesFile", Path.Combine(_dataDirectory, "devices.json"));
+        builder.UseSetting("Storage:CurrentLoopsFile", Path.Combine(_dataDirectory, "current-loops.json"));
+
+        builder.ConfigureTestServices(services =>
+        {
+            foreach (var worker in services.Where(IsPublishWorker).ToList()) services.Remove(worker);
+            services.AddSingleton<TimeProvider>(Time);
+        });
+    }
+
+    private static bool IsPublishWorker(ServiceDescriptor s) =>
+        s.ServiceType == typeof(IHostedService) && !s.IsKeyedService &&
+        s.ImplementationType?.BaseType is { IsGenericType: true } type &&
+        type.GetGenericTypeDefinition() == typeof(PublishWorker<>);
+}
+
+/// <summary>每個測試使用全新的網站與空白資料</summary>
+public abstract class ApiTest : IDisposable
+{
+    private readonly ManualTime _time = new(new DateTimeOffset(2026, 1, 1, 8, 0, 0, TimeSpan.Zero));
+    private TestApp _app;
+
+    protected ApiTest()
+    {
+        DataDirectory = Directory.CreateTempSubdirectory("simulator-web-tests-").FullName;
+        _app = new TestApp(DataDirectory, _time);
+        Http = NewClient();
+    }
+
+    protected string DataDirectory { get; }
+    protected HttpClient Http { get; private set; }
+
+    protected void Advance(double seconds) => _time.Advance(seconds);
+
+    /// <summary>重新啟動網站，保留存檔</summary>
+    protected void Restart()
+    {
+        _app.Dispose();
+        _app = new TestApp(DataDirectory, _time);
+        Http = NewClient();
+    }
+
+    protected async Task<JsonElement> GetJson(string url) => await Http.GetFromJsonAsync<JsonElement>(url);
+
+    /// <summary>送出請求、確認狀態碼，並回傳內容（沒有內容時為 default）</summary>
+    protected async Task<JsonElement> Send(HttpMethod method, string url, int expectedStatus, object? body = null)
+    {
+        using var request = new HttpRequestMessage(method, url);
+        if (body is not null) request.Content = JsonContent.Create(body);
+        using var response = await Http.SendAsync(request);
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True((int)response.StatusCode == expectedStatus,
+            $"{method} {url} 預期 {expectedStatus}，實際 {(int)response.StatusCode}：{text}");
+        return text.Length == 0 ? default : JsonSerializer.Deserialize<JsonElement>(text);
+    }
+
+    protected Task<JsonElement> Post(string url, int expectedStatus, object? body = null) =>
+        Send(HttpMethod.Post, url, expectedStatus, body);
+
+    protected static string? Text(JsonElement json, string property) => json.GetProperty(property).GetString();
+
+    private HttpClient NewClient() => _app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+    public void Dispose()
+    {
+        _app.Dispose();
+        Directory.Delete(DataDirectory, recursive: true);
+        GC.SuppressFinalize(this);
+    }
+}

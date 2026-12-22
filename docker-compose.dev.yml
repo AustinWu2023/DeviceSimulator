@@ -1,0 +1,11 @@
+services:
+  mockcncserver:
+    container_name: mockcnc-dev
+    env_file:
+      - ./SimulatorWeb/envs/dev.env
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      DOTNET_ENVIRONMENT: Development
+    # Web UI：http://<host>:9200
+    ports:
+      - "9200:8080"

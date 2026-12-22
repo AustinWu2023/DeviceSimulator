@@ -1,0 +1,597 @@
+@page "/itri-devices"
+@inherits LivePageBase
+@inject DeviceManager Devices
+@inject MqttBrokerManager Brokers
+@inject IOptions<WorkerOptions> WorkerOptions
+@inject ToastService Toasts
+
+<PageTitle>ITRI - DeviceSimulator</PageTitle>
+
+<div class="container">
+
+<header class="page-header">
+    <div>
+        <h1>ITRI</h1>
+        <p class="muted">新增 ITRI 模擬設備，依設定的間隔把資料發送到 MQTT。</p>
+    </div>
+    <div class="header-actions">
+        <MqttSummary Brokers="_brokers" />
+        <button class="primary" @onclick="OpenAdd">＋ 新增設備</button>
+    </div>
+</header>
+
+<section class="card">
+    <div class="toolbar">
+        <div class="toolbar-filters">
+            <input type="search" class="search" placeholder="搜尋名稱或 Topic" aria-label="搜尋設備"
+                   @bind="_search" @bind:event="oninput" />
+            @if (_brokers.Count > 1)
+            {
+                <select aria-label="依 MQTT 連線篩選" @bind="_brokerFilter">
+                    <option value="">所有 MQTT 連線</option>
+                    @foreach (var b in _brokers)
+                    {
+                        <option value="@b.Id">@b.Name</option>
+                    }
+                </select>
+            }
+            <div class="chips" role="group" aria-label="依生產狀態篩選">
+                @foreach (var (key, label) in DeviceStatusFilter.Options)
+                {
+                    <button class="chip @(_stateFilter == key ? "active" : null)" aria-pressed="@(_stateFilter == key)"
+                            @onclick="() => _stateFilter = key">
+                        @label <span class="chip-count">@CountState(key)</span>
+                    </button>
+                }
+            </div>
+        </div>
+    </div>
+
+    @if (_selected.Count > 0)
+    {
+        <div class="bulk-bar" role="region" aria-label="批次操作">
+            <span>
+                已選取 <strong>@_selected.Count</strong> 台
+                @if (HiddenSelectedCount > 0)
+                {
+                    <span class="muted">（其中 @HiddenSelectedCount 台不在目前篩選結果中）</span>
+                }
+            </span>
+            <button class="start" @onclick="@(() => RunOnSelected(Devices.StartProduction, "開始"))">▶ 開始</button>
+            <button class="pause" @onclick="@(() => RunOnSelected(Devices.PauseProduction, "暫停"))">❚❚ 暫停</button>
+            <button class="stop" @onclick="@(() => RunOnSelected(Devices.FinishProduction, "結束"))">■ 結束</button>
+            <button @onclick="AskBulkAlarm">⚠ 警報</button>
+            <button @onclick="BulkClearAlarm">解除警報</button>
+            <button @onclick="@(() => RunOnSelected(Devices.PowerOn, "開啟發送"))">開啟發送</button>
+            <button @onclick="@(() => RunOnSelected(Devices.PowerOff, "停止發送"))">停止發送</button>
+            <button class="ghost danger-text" @onclick="AskBulkDelete">刪除</button>
+            <button class="link" @onclick="() => _selected.Clear()">取消選取</button>
+        </div>
+    }
+
+    @if (_devices.Count == 0)
+    {
+        <div class="empty-state">
+            <div class="empty-icon" aria-hidden="true">⚙</div>
+            <h3>還沒有模擬設備</h3>
+            <p class="muted">新增設備後，就會依設定的間隔把 ITRI 格式的資料發送到 MQTT。</p>
+            <button class="primary" @onclick="OpenAdd">＋ 新增第一台設備</button>
+        </div>
+    }
+    else if (_visible.Count == 0)
+    {
+        <div class="empty-state">
+            <h3>沒有符合條件的設備</h3>
+            <button @onclick="ClearFilters">清除篩選</button>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+        <table class="devices responsive">
+            <thead>
+                <tr>
+                    <th class="col-check">
+                        <input type="checkbox" aria-label="全選目前列出的設備"
+                               checked="@AllVisibleSelected" @onchange="ToggleSelectAll" />
+                    </th>
+                    <th>設備</th>
+                    <th>MQTT 連線</th>
+                    <th>發送</th>
+                    <th>生產狀態</th>
+                    <th class="num">PartCount</th>
+                    <th class="num">間隔</th>
+                    <th>最近發送</th>
+                    <th class="col-actions">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var d in _visible)
+                {
+                    var expanded = _expanded.Contains(d.Id);
+                    <tr class="@RowClass(d)" @key="d.Id">
+                        <td class="col-check">
+                            <input type="checkbox" aria-label="選取 @d.Name"
+                                   checked="@_selected.Contains(d.Id)" @onchange="() => ToggleSelect(d.Id)" />
+                        </td>
+                        <td data-label="設備">
+                            <div class="name">@d.Name</div>
+                            <code class="topic">@d.BaseTopic</code>
+                        </td>
+                        <td data-label="MQTT 連線">
+                            <span class="broker-name">
+                                @if (Brokers.IsConnected(d.BrokerId)) { <span class="ok" aria-label="已連線">●</span> }
+                                else { <span class="bad" aria-label="未連線">✕</span> }
+                                @d.BrokerName
+                            </span>
+                        </td>
+                        <td data-label="發送">
+                            <button type="button" role="switch" class="switch @(d.PublishEnabled ? "on" : null)"
+                                    aria-checked="@(d.PublishEnabled ? "true" : "false")" aria-label="@d.Name 發送資料"
+                                    title="@(d.PublishEnabled ? "發送中，點一下停止發送（模擬關機）" : "已停止發送，點一下開啟")"
+                                    @onclick="() => TogglePublishing(d)">
+                                <span class="switch-track"><span class="switch-thumb"></span></span>
+                                <span class="switch-text">@(d.PublishEnabled ? "開" : "關")</span>
+                            </button>
+                        </td>
+                        <td data-label="生產狀態">
+                            <span class="badge @d.State.ToCssClass()"><span aria-hidden="true">@d.State.ToIcon()</span> @d.State.ToText()</span>
+                            @if (d.ActiveAlarm is { } alarm)
+                            {
+                                <div><span class="badge alarm @AlarmClass(alarm)" title="警報中：@AlarmText(alarm)">⚠ @alarm.Message</span></div>
+                            }
+                        </td>
+                        <td data-label="PartCount" class="num part-count">@d.PartCount.ToString("N0")</td>
+                        <td data-label="間隔" class="num">@FormatInterval(d.IntervalMs)</td>
+                        <td data-label="最近發送">
+                            @if (!d.PublishEnabled)
+                            {
+                                <span class="muted">⏻ 已停止發送</span>
+                            }
+                            else if (d.LastError is not null)
+                            {
+                                <span class="error-text" title="@d.LastError">⚠ 發送失敗</span>
+                            }
+                            else if (d.LastPublishedAt is { } at)
+                            {
+                                <span class="muted">@at.ToLocalTime().ToString("HH:mm:ss")</span>
+                            }
+                            else
+                            {
+                                <span class="muted">—</span>
+                            }
+                            @if (d.LastData is not null || d.LastError is not null)
+                            {
+                                <button class="link" aria-expanded="@expanded" @onclick="() => ToggleDetail(d.Id)">
+                                    訊息 @(expanded ? "▴" : "▾")
+                                </button>
+                            }
+                        </td>
+                        <td class="col-actions">
+                            <div class="row-actions">
+                                @if (d.State == ProductionState.Running)
+                                {
+                                    <button class="pause" @onclick="() => RunOn(Devices.PauseProduction, d.Id)">❚❚ 暫停</button>
+                                }
+                                else
+                                {
+                                    <button class="start" disabled="@(!d.PublishEnabled)"
+                                            title="@(d.PublishEnabled ? null : "已停止發送，請先開啟發送")"
+                                            @onclick="() => RunOn(Devices.StartProduction, d.Id)">
+                                        ▶ @(d.State == ProductionState.Paused ? "繼續" : "開始")
+                                    </button>
+                                }
+                                @if (d.State != ProductionState.Idle || d.PartCount > 0)
+                                {
+                                    <button class="stop" title="生產結束，PartCount 歸零" @onclick="() => RunOn(Devices.FinishProduction, d.Id)">■ 結束</button>
+                                }
+                                else
+                                {
+                                    <span class="stop-slot" aria-hidden="true"></span>
+                                }
+                                @if (d.ActiveAlarm is null)
+                                {
+                                    <button class="alarm" disabled="@(!d.PublishEnabled)"
+                                            title="@(d.PublishEnabled ? "選擇要觸發的警報，不影響生產" : "已停止發送，請先開啟發送")"
+                                            @onclick="() => AskAlarm([d.Id], d.Name)">⚠ 警報</button>
+                                }
+                                else
+                                {
+                                    <button class="alarm on" @onclick="() => ClearAlarm(d)">解除警報</button>
+                                }
+                                <span class="action-sep" aria-hidden="true"></span>
+                                <button class="ghost" @onclick="() => OpenEdit(d)">編輯</button>
+                                <button class="ghost danger-text" @onclick="() => AskDelete(d)">刪除</button>
+                            </div>
+                        </td>
+                    </tr>
+                    @if (expanded)
+                    {
+                        <tr class="detail">
+                            <td colspan="9">
+                                @if (d.LastError is not null)
+                                {
+                                    <p class="error-text">@d.LastError</p>
+                                }
+                                @if (d.LastData is not null)
+                                {
+                                    <div class="detail-title muted small">最近一次發送的訊息</div>
+                                    <table class="messages">
+                                        @foreach (var (topic, payload) in TopicMessageBuilder.BuildItriCncMessages(d.Name, d.LastData, d.TopicPrefix))
+                                        {
+                                            <tr>
+                                                <td><code>@topic</code></td>
+                                                <td><code>@MqttPayload.Serialize(payload)</code></td>
+                                            </tr>
+                                        }
+                                    </table>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+        </div>
+        <p class="list-footer muted small">共 @_devices.Count 台設備@(_visible.Count != _devices.Count ? $"，目前列出 {_visible.Count} 台" : "")</p>
+    }
+</section>
+
+</div>
+
+<Modal Open="_formOpen" Title="@(_editingId is null ? "新增設備" : "編輯設備")" OnClose="CloseForm">
+    <form class="modal-form" @onsubmit="Submit">
+        <label>
+            <span>設備名稱</span>
+            <input @bind="_form.Name" @bind:event="oninput" placeholder="留空自動命名，例：Mock-CNC-01" />
+        </label>
+        <label>
+            <span>MQTT 連線</span>
+            <select value="@_form.BrokerId" @onchange="OnBrokerChanged">
+                @foreach (var b in _brokers)
+                {
+                    <option value="@b.Id">@b.Name — @b.Address@(b.IsConnected ? "" : "（未連線）")</option>
+                }
+            </select>
+        </label>
+        <label>
+            <span>Topic 前綴</span>
+            <input @bind="_form.TopicPrefix" @bind:event="oninput" placeholder="可留空" />
+            <small class="hint">切換 MQTT 連線時會自動帶入該連線的預設前綴</small>
+        </label>
+        <label>
+            <span>發送間隔（秒）</span>
+            <input type="number" step="any" min="1" max="@(PublishInterval.MaxMs / 1000)" @bind="_form.IntervalSeconds" />
+            <small class="hint">同時是生產速度：生產中每個間隔 PartCount +1</small>
+        </label>
+        <div class="topic-preview-box">
+            <div class="muted small">將發送以下 Topic（共 11 個）</div>
+            <code>@PreviewTopic/IsConnected</code>
+            <code>@PreviewTopic/controller/{operatingmode, operatingstatus, partcount, …}</code>
+        </div>
+        @if (_formError is not null)
+        {
+            <p class="form-error" role="alert">@_formError</p>
+        }
+        <div class="modal-actions">
+            <button type="button" @onclick="CloseForm">取消</button>
+            <button type="submit" class="primary">@(_editingId is null ? "新增" : "儲存")</button>
+        </div>
+    </form>
+</Modal>
+
+<Modal Open="_alarmIds.Count > 0" Title="@($"觸發警報 - {_alarmLabel}")" OnClose="CloseAlarm">
+    <p class="muted">警報會持續到按「解除警報」為止，生產不會停止。</p>
+    <div class="alarm-options">
+        @foreach (var a in AlarmType.All)
+        {
+            <button type="button" @onclick="() => RaiseAlarm(a)">
+                <span>@AlarmText(a)</span>
+                <span class="badge alarm @AlarmClass(a)">@AlarmLevelText(a)</span>
+            </button>
+        }
+    </div>
+    <div class="modal-actions">
+        <button type="button" @onclick="CloseAlarm">取消</button>
+    </div>
+</Modal>
+
+<Modal Open="_deleteIds.Count > 0" Title="刪除設備" OnClose="CancelDelete">
+    <p>確定要刪除 <strong>@_deleteLabel</strong> 嗎？刪除後會停止發送，且無法復原。</p>
+    @if (_deleteIds.Count > 1)
+    {
+        <ul class="delete-list">
+            @foreach (var name in _deleteNames.Take(8))
+            {
+                <li>@name</li>
+            }
+            @if (_deleteNames.Count > 8)
+            {
+                <li class="muted">…以及其他 @(_deleteNames.Count - 8) 台</li>
+            }
+        </ul>
+    }
+    <div class="modal-actions">
+        <button type="button" @onclick="CancelDelete">取消</button>
+        <button type="button" class="danger" @onclick="ConfirmDelete">刪除</button>
+    </div>
+</Modal>
+
+@code {
+    private sealed class DeviceForm
+    {
+        public string? Name { get; set; }
+        public string? TopicPrefix { get; set; }
+        public string BrokerId { get; set; } = MqttBrokerManager.DefaultBrokerId.ToString();
+        public double IntervalSeconds { get; set; }
+    }
+
+    private IReadOnlyList<DeviceSnapshot> _devices = [];
+    private IReadOnlyList<DeviceSnapshot> _visible = [];
+    private IReadOnlyList<BrokerSnapshot> _brokers = [];
+    private readonly HashSet<Guid> _selected = [];
+    private readonly HashSet<Guid> _expanded = [];
+
+    private string _search = "";
+    private string _brokerFilter = "";
+    private string _stateFilter = DeviceStatusFilter.All;
+
+    private bool _formOpen;
+    private DeviceForm _form = new();
+    private Guid? _editingId;
+    private string? _formError;
+
+    private List<Guid> _deleteIds = [];
+    private string _deleteLabel = "";
+    private List<string> _deleteNames = [];
+
+    // 正在選擇警報的設備
+    private List<Guid> _alarmIds = [];
+    private string _alarmLabel = "";
+
+
+    private string PreviewTopic => TopicPath.Join(
+        _form.TopicPrefix,
+        string.IsNullOrWhiteSpace(_form.Name) ? "{設備名稱}" : _form.Name);
+
+    private int HiddenSelectedCount => _selected.Count(id => _visible.All(d => d.Id != id));
+
+    private bool AllVisibleSelected => _visible.Count > 0 && _visible.All(d => _selected.Contains(d.Id));
+
+    // 每次重繪前依目前的搜尋 / 篩選條件重新計算列出的設備
+    protected override bool ShouldRender()
+    {
+        ApplyFilters();
+        return true;
+    }
+
+    protected override void Refresh()
+    {
+        _devices = Devices.GetAll();
+        _brokers = Brokers.GetAll();
+        _selected.IntersectWith(_devices.Select(d => d.Id)); // 移除已被刪除的設備
+        ApplyFilters();
+    }
+
+    private void ApplyFilters()
+    {
+        var q = _search.Trim();
+        _visible = _devices.Where(d =>
+                (q.Length == 0
+                 || d.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                 || d.BaseTopic.Contains(q, StringComparison.OrdinalIgnoreCase))
+                && (_brokerFilter.Length == 0 || d.BrokerId.ToString() == _brokerFilter)
+                && DeviceStatusFilter.Matches(d, _stateFilter))
+            .ToList();
+    }
+
+    private int CountState(string key) => _devices.Count(d => DeviceStatusFilter.Matches(d, key));
+
+    private void ClearFilters()
+    {
+        _search = "";
+        _brokerFilter = "";
+        _stateFilter = DeviceStatusFilter.All;
+    }
+
+    // ---------- 選取與批次操作 ----------
+
+    private void ToggleSelect(Guid id)
+    {
+        if (!_selected.Remove(id)) _selected.Add(id);
+    }
+
+    private void ToggleSelectAll()
+    {
+        if (AllVisibleSelected) _selected.ExceptWith(_visible.Select(d => d.Id));
+        else _selected.UnionWith(_visible.Select(d => d.Id));
+    }
+
+    private void RunOnSelected(Func<Guid, DeviceSnapshot?> action, string verb)
+    {
+        var count = _selected.ToList().Count(id => action(id) is not null);
+        Toasts.Success($"已對 {count} 台設備執行「{verb}」");
+        Refresh();
+    }
+
+    // ---------- 單台操作 ----------
+
+    private void RunOn(Func<Guid, DeviceSnapshot?> action, Guid id)
+    {
+        action(id);
+        Refresh();
+    }
+
+    private void TogglePublishing(DeviceSnapshot d)
+    {
+        var result = d.PublishEnabled ? Devices.PowerOff(d.Id) : Devices.PowerOn(d.Id);
+        if (result is not null)
+        {
+            if (!result.PublishEnabled)
+                Toasts.Info(d.State == ProductionState.Running
+                    ? $"{d.Name} 已停止發送，生產已暫停（PartCount 保留）"
+                    : $"{d.Name} 已停止發送");
+            else
+                Toasts.Success($"{d.Name} 已開啟發送");
+        }
+        Refresh();
+    }
+
+    private void AskAlarm(List<Guid> ids, string label)
+    {
+        _alarmIds = ids;
+        _alarmLabel = label;
+    }
+
+    private void AskBulkAlarm() => AskAlarm([.. _selected], $"已選取的 {_selected.Count} 台設備");
+
+    private void CloseAlarm() => _alarmIds = [];
+
+    private void RaiseAlarm(AlarmType alarm)
+    {
+        if (_alarmIds.Count == 0) return;
+        // 已停止發送的設備不能觸發；選擇期間設備也可能被其他人刪除
+        var raised = _alarmIds.Count(id => Devices.RaiseAlarm(id, alarm) is { PublishEnabled: true });
+        var skipped = _alarmIds.Count - raised;
+        if (raised == 0)
+            Toasts.Error($"{_alarmLabel}無法觸發警報，設備可能已停止發送或被刪除");
+        else if (_alarmIds.Count == 1)
+            Toasts.Info($"{_alarmLabel} 已觸發警報：{AlarmText(alarm)}");
+        else
+            Toasts.Info($"已對 {raised} 台設備觸發警報：{AlarmText(alarm)}{(skipped > 0 ? $"（略過 {skipped} 台已停止發送的設備）" : "")}");
+        _alarmIds = [];
+        Refresh();
+    }
+
+    private void BulkClearAlarm()
+    {
+        var targets = _devices.Where(d => _selected.Contains(d.Id) && d.ActiveAlarm is not null).ToList();
+        var count = targets.Count(d => Devices.ClearAlarm(d.Id) is not null);
+        if (count > 0) Toasts.Success($"已解除 {count} 台設備的警報");
+        else Toasts.Info("選取的設備目前沒有警報");
+        Refresh();
+    }
+
+    private void ClearAlarm(DeviceSnapshot d)
+    {
+        if (Devices.ClearAlarm(d.Id) is not null) Toasts.Success($"{d.Name} 已解除警報");
+        Refresh();
+    }
+
+    private void ToggleDetail(Guid id)
+    {
+        if (!_expanded.Remove(id)) _expanded.Add(id);
+    }
+
+    // ---------- 新增 / 編輯 ----------
+
+    private DeviceForm NewForm() => new()
+    {
+        BrokerId = MqttBrokerManager.DefaultBrokerId.ToString(),
+        TopicPrefix = DefaultPrefixOf(MqttBrokerManager.DefaultBrokerId.ToString()),
+        IntervalSeconds = PublishInterval.ToSeconds(WorkerOptions.Value.IntervalMs)
+    };
+
+    private void OpenAdd()
+    {
+        _editingId = null;
+        _formError = null;
+        _form = NewForm();
+        _formOpen = true;
+    }
+
+    private void OpenEdit(DeviceSnapshot d)
+    {
+        _editingId = d.Id;
+        _formError = null;
+        _form = new DeviceForm
+        {
+            Name = d.Name,
+            TopicPrefix = d.TopicPrefix,
+            BrokerId = d.BrokerId.ToString(),
+            IntervalSeconds = PublishInterval.ToSeconds(d.IntervalMs)
+        };
+        _formOpen = true;
+    }
+
+    private void CloseForm() => _formOpen = false;
+
+    private string DefaultPrefixOf(string brokerId) =>
+        _brokers.FirstOrDefault(b => b.Id.ToString() == brokerId)?.DefaultTopicPrefix ?? "";
+
+    // 切換 MQTT 連線時，若 Topic 前綴還是原連線的預設值（或空白），自動換成新連線的預設前綴
+    private void OnBrokerChanged(ChangeEventArgs e)
+    {
+        var newId = e.Value?.ToString() ?? MqttBrokerManager.DefaultBrokerId.ToString();
+        var current = TopicPath.Normalize(_form.TopicPrefix);
+        if (current.Length == 0 || current == DefaultPrefixOf(_form.BrokerId))
+            _form.TopicPrefix = DefaultPrefixOf(newId);
+        _form.BrokerId = newId;
+    }
+
+    private void Submit()
+    {
+        var settings = new DeviceSettings(_form.Name ?? "", _form.TopicPrefix ?? "",
+            Guid.TryParse(_form.BrokerId, out var brokerId) ? brokerId : MqttBrokerManager.DefaultBrokerId,
+            PublishInterval.FromSeconds(_form.IntervalSeconds));
+        var isNew = _editingId is null;
+        var result = _editingId is { } id ? Devices.Update(id, settings) : Devices.Add(settings);
+        _formError = result.Error;
+        if (result.Device is { } device)
+        {
+            _formOpen = false;
+            Toasts.Success(isNew ? $"已新增設備 {device.Name}" : $"已儲存 {device.Name}");
+            Highlight(device.Id);
+        }
+        Refresh();
+    }
+
+    // ---------- 刪除 ----------
+
+    private void AskDelete(DeviceSnapshot d)
+    {
+        _deleteIds = [d.Id];
+        _deleteLabel = d.Name;
+    }
+
+    private void AskBulkDelete()
+    {
+        _deleteIds = [.. _selected];
+        _deleteNames = _devices.Where(d => _selected.Contains(d.Id)).Select(d => d.Name).ToList();
+        _deleteLabel = $"已選取的 {_deleteIds.Count} 台設備";
+    }
+
+    private void CancelDelete() => _deleteIds = [];
+
+    private void ConfirmDelete()
+    {
+        var count = _deleteIds.Count(Devices.Remove);
+        _selected.ExceptWith(_deleteIds);
+        Toasts.Success(_deleteIds.Count == 1 ? $"已刪除 {_deleteLabel}" : $"已刪除 {count} 台設備");
+        _deleteIds = [];
+        Refresh();
+    }
+
+    // ---------- 顯示 ----------
+
+    private string? RowClass(DeviceSnapshot d) =>
+        string.Join(' ', new[]
+        {
+            d.Id == HighlightId ? "highlight" : _selected.Contains(d.Id) ? "selected" : null,
+            d.PublishEnabled ? null : "off"
+        }.Where(c => c is not null));
+
+    private static string AlarmText(AlarmType a) => $"{a.Code} {a.Message}";
+
+    private static string AlarmClass(AlarmType a) => a.Level == AlarmLevel.Ps ? "warning" : "fault";
+
+    private static string AlarmLevelText(AlarmType a) => a.Level switch
+    {
+        AlarmLevel.Ex => "EX 外部警報",
+        AlarmLevel.Ps => "PS 程式警報",
+        _ => "OT 超程警報"
+    };
+
+    private static string FormatInterval(int ms) =>
+        ms % 1000 == 0 ? $"{ms / 1000} 秒" : $"{ms / 1000.0:0.###} 秒";
+}

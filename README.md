@@ -1,0 +1,55 @@
+# DeviceSimulator
+
+模擬正式環境實際設備的服務，目前支援工研院（ITRI）CNC 模組與電流環（Finder 電表）：在 Web UI 自行新增模擬設備、手動控制生產狀態，依設定的間隔把資料發送到 MQTT，供下游系統開發與測試使用。
+
+> **僅供開發與測試，請勿連接正式環境的 MQTT Broker**，避免下游系統把模擬資料當成真實設備的資料。
+
+## 功能
+
+- **模擬設備**：自訂設備名稱、Topic 前綴、發送間隔（預設 1 秒），每台設備依 ITRI 格式發送 11 個 Topic。
+- **生產控制**：手動開始（每個發送間隔 PartCount +1）、暫停、結束（歸零），operatingstatus 跟著切換；可關閉發送模擬機台關機。
+- **警報**：手動觸發與解除警報，可多台一次操作，不影響生產。
+- **電流環**：模擬電壓、電流、功率與累計用電量，可切換運轉 / 待機 / 停機，也能模擬反接與電表斷線。
+- **多 MQTT 連線**：每台設備可選擇發送到哪個 Broker，斷線自動重連。
+- **戰情看板**：ITRI 設備與電流環的即時 KPI 與卡片，電流環有最近 5 分鐘的電流曲線，支援篩選、色調切換與全螢幕。
+- **REST API**：FastEndpoints + Swagger，與 Web UI 即時同步。
+- 設備與連線設定以 JSON 檔保存，重啟後還原。
+- 可擴充其他種類的設備，做法見 [docs/modules.md](docs/modules.md)。
+
+## 部署（Windows / macOS / Linux）
+
+只需要 Git 與 Docker，完整步驟在 **[docs/deploy.md](docs/deploy.md)**，AI 與人工都適用。
+
+**有 AI 工具**（能執行終端機指令，例如 Claude Code）：在要部署的機器上貼上這段：
+
+```text
+請幫我把 DeviceSimulator 部署到這台機器的 dev 環境。
+如果目前資料夾不是這個專案，請先問我專案放在哪裡。
+接著完整閱讀 docs/deploy.md，遵守「給 AI 的規則」，依步驟執行並逐步驗證，最後用文件中的格式回報結果。
+```
+
+**沒有 AI 工具**：打開 [docs/deploy.md](docs/deploy.md)，從步驟 0 依序執行，每一步都有預期結果與故障處理。
+
+## 使用 make 快速開始（macOS / Linux）
+
+```bash
+# 在專案根目錄（與 Makefile 同一層）
+make ENV=dev VERSION=0.0.1 build
+make ENV=dev VERSION=0.0.1 up
+```
+
+開啟 `http://<host>:9200`，到 ITRI 頁按「＋ 新增設備」→「開始」即可開始發送。
+停止：`make ENV=dev VERSION=0.0.1 down`。本機開發請見 [docs/development.md](docs/development.md)。
+
+## 文件
+
+| 想了解 | 文件 |
+|---|---|
+| 畫面與操作展示（GIF） | [docs/demo.md](docs/demo.md) |
+| 系統架構、模擬流程與限制 | [docs/architecture.md](docs/architecture.md) |
+| **新增、修改或移除模擬模組（要改哪裡）** | [docs/modules.md](docs/modules.md) |
+| REST API 與 MQTT 訊息格式 | [docs/api.md](docs/api.md) |
+| 逐步部署指南（AI 與人工共用，跨作業系統） | [docs/deploy.md](docs/deploy.md) |
+| 部署、設定、操作與故障處理 | [docs/operations.md](docs/operations.md) |
+| 本機開發、單元測試與專案結構 | [docs/development.md](docs/development.md) |
+| API 線上文件（Swagger） | `http://<host>:<port>/swagger` |

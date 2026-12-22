@@ -1,0 +1,255 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "DeviceSimulator 整體架構",
+    "locale": "zh-TW",
+    "output": "architecture.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "mode": "hidden"
+    }
+  },
+  "components": [
+    {
+      "id": "user",
+      "type": "external",
+      "label": "使用者",
+      "sublabel": "瀏覽器 / HTTP",
+      "pos": [
+        455,
+        40
+      ],
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "SimulatorWeb",
+      "sublabel": "畫面 / REST API",
+      "pos": [
+        455,
+        160
+      ],
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "dm",
+      "type": "backend",
+      "label": "DeviceManager",
+      "sublabel": "ITRI 設備 × N",
+      "pos": [
+        40,
+        310
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "worker",
+      "type": "backend",
+      "label": "ItriPublishWorker",
+      "sublabel": "每 200ms 檢查",
+      "pos": [
+        250,
+        310
+      ],
+      "size": [
+        145,
+        64
+      ]
+    },
+    {
+      "id": "bm",
+      "type": "messagebus",
+      "label": "MqttBrokerManager",
+      "sublabel": "共用 MQTT 連線",
+      "pos": [
+        455,
+        310
+      ],
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "lworker",
+      "type": "backend",
+      "label": "EnergyMeterPublishWorker",
+      "sublabel": "每 200ms 檢查",
+      "pos": [
+        675,
+        310
+      ],
+      "size": [
+        190,
+        64
+      ]
+    },
+    {
+      "id": "lm",
+      "type": "backend",
+      "label": "EnergyMeterManager",
+      "sublabel": "電流環 × N",
+      "pos": [
+        925,
+        310
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "devfile",
+      "type": "database",
+      "label": "data/devices/",
+      "sublabel": "每台設備一個檔",
+      "pos": [
+        40,
+        460
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "brokerfile",
+      "type": "database",
+      "label": "brokers.json",
+      "sublabel": "自行新增的連線",
+      "pos": [
+        370,
+        460
+      ],
+      "size": [
+        140,
+        64
+      ]
+    },
+    {
+      "id": "broker",
+      "type": "external",
+      "label": "MQTT Broker × N",
+      "sublabel": "下游由此接收",
+      "pos": [
+        560,
+        460
+      ],
+      "size": [
+        140,
+        64
+      ]
+    },
+    {
+      "id": "loopfile",
+      "type": "database",
+      "label": "current-loops.json",
+      "sublabel": "全部電流環",
+      "pos": [
+        925,
+        460
+      ],
+      "size": [
+        150,
+        64
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "user-web",
+      "from": "user",
+      "to": "web",
+      "label": "操作",
+      "variant": "emphasis"
+    },
+    {
+      "id": "web-dm",
+      "from": "web",
+      "to": "dm",
+      "label": "設備、生產、警報",
+      "fromSide": "left",
+      "toSide": "top"
+    },
+    {
+      "id": "web-bm",
+      "from": "web",
+      "to": "bm",
+      "label": "連線管理"
+    },
+    {
+      "id": "web-lm",
+      "from": "web",
+      "to": "lm",
+      "label": "電流環、用電狀態",
+      "fromSide": "right",
+      "toSide": "top"
+    },
+    {
+      "id": "worker-dm",
+      "from": "worker",
+      "to": "dm",
+      "label": "取出"
+    },
+    {
+      "id": "lworker-lm",
+      "from": "lworker",
+      "to": "lm",
+      "label": "取出"
+    },
+    {
+      "id": "worker-bm",
+      "from": "worker",
+      "to": "bm",
+      "label": "發送",
+      "variant": "emphasis"
+    },
+    {
+      "id": "lworker-bm",
+      "from": "lworker",
+      "to": "bm",
+      "label": "發送",
+      "variant": "emphasis"
+    },
+    {
+      "id": "dm-file",
+      "from": "dm",
+      "to": "devfile",
+      "label": "存檔"
+    },
+    {
+      "id": "bm-file",
+      "from": "bm",
+      "to": "brokerfile",
+      "label": "存檔",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "bm-broker",
+      "from": "bm",
+      "to": "broker",
+      "label": "發送",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "lm-file",
+      "from": "lm",
+      "to": "loopfile",
+      "label": "存檔"
+    }
+  ]
+}

@@ -1,0 +1,181 @@
+# 系統架構、模擬流程與限制
+
+## 整體架構
+
+一個 ASP.NET Core（.NET 10）行程同時提供 Web UI、REST API 與背景發送。啟動專案是 `SimulatorWeb`，各模擬模組是類別庫，彼此不相依，共用 `MqttBrokerManagement` 的 MQTT 連線（新增或移除模組見 [modules.md](modules.md)）：
+
+![整體架構：使用者透過 SimulatorWeb 管理 ITRI 設備、電流環與 MQTT 連線；兩個 Worker 向各自的 Manager 取出到期的資料，交給共用的 MqttBrokerManager 發送到 MQTT Broker；設備、電流環與連線各自存檔](images/architecture.png)
+
+`data/` 在容器內是 `/app/data`。圖的更新方式見 [development.md](development.md#更新架構圖)。
+
+> 電流環在程式內部稱為 `EnergyMeter`（電表），避免和英文的 current loop（4–20mA 訊號迴路）混淆。頁面、戰情看板頁籤與 API 的網址為 `power-analyzers`，舊的 `current-loops` 網址仍可使用；API 欄位、設定名稱與存檔檔名沿用既有的 `CurrentLoop` / `current-loops`，不影響既有的呼叫端與資料。
+
+| 元件 | 位置 | 職責 |
+|---|---|---|
+| `Device` | `ItriCncSimulator/Simulation/Device.cs` | 設備實體（充血模型）：生產狀態機、PartCount 累加、警報、發送排程、產生要發送的資料、名稱 / 前綴 / 間隔的驗證 |
+| `DeviceManager` | `ItriCncSimulator/Simulation/DeviceManager.cs` | 協調者：執行緒安全（lock）、存檔、提供快照給 UI / API，以及跨設備的規則（同一個 MQTT 連線內 Topic 不可重複） |
+| `PublishWorker` | `MqttBrokerManagement/PublishWorker.cs` | 背景發送的共用流程（Template Method）：每 200ms 取出到期的資料，透過 MqttBrokerManager 發送，再回報結果、定期存檔 |
+| `ItriPublishWorker` | `ItriCncSimulator/ItriPublishWorker.cs` | 繼承 `PublishWorker`，發送 ITRI 設備的資料 |
+| `IMachineSignals` | `ItriCncSimulator/Simulation/MachineSignals.cs` | 產生加工模式、Cycle Time、連線狀態與程式名稱（Strategy），目前的實作是隨機值 |
+| `AlarmType` | `ItriCncSimulator/Models/AlarmType.cs` | 可觸發的警報種類與等級，並轉成下游解析的警報格式 |
+| `Broker` | `MqttBrokerManagement/Broker.cs` | MQTT 連線實體（充血模型）：名稱 / Host / Port / 前綴 / 帳密的驗證與正規化、密碼保留規則 |
+| `MqttBrokerManager` | `MqttBrokerManagement/MqttBrokerManager.cs` | 協調者：執行緒安全（lock）、存檔、名稱不可重複；每個連線一個 client，背景連線、斷線自動重連（指數退避，最長 30 秒） |
+| `TopicMessageBuilder` | `ItriCncSimulator/Infrastructure/MqttMessageBuilder/` | 把一筆 ITRI 資料拆成 11 個 Topic 訊息 |
+| Persistence | `ItriCncSimulator/Persistence/`、`EnergyMeterSimulator/Persistence/`、`MqttBrokerManagement/Persistence/` | 設備、電流環、MQTT 連線設定各自的 JSON 存檔（先寫暫存檔再取代，避免寫一半） |
+| Web UI | `SimulatorWeb/Components/` | 戰情看板、MQTT Broker、ITRI、電流環四個頁面，每秒重新整理 |
+| REST API | `SimulatorWeb/Endpoints/` | FastEndpoints + Swagger，與 Web UI 共用同一個 DeviceManager / EnergyMeterManager，結果即時同步 |
+| `EnergyMeter` | `EnergyMeterSimulator/Simulation/EnergyMeter.cs` | 電流環實體（充血模型）：用電狀態、累計用電量、最近 5 分鐘的讀值、發送排程與設定驗證 |
+| `MachineLoad` | `EnergyMeterSimulator/Simulation/MachineLoad.cs` | 機台用電模型：依電流環 Id、設定、狀態與時間算出電壓、電流、功率因數 |
+| `EnergyMeterManager` | `EnergyMeterSimulator/Simulation/EnergyMeterManager.cs` | 協調者：執行緒安全（lock）、存檔、同一個 MQTT 連線內電流環 Topic 不可重複 |
+| `EnergyMeterPublishWorker` | `EnergyMeterSimulator/EnergyMeterPublishWorker.cs` | 繼承 `PublishWorker`，發送電流環的讀值 |
+| `BrokerUsage` | `MqttBrokerManagement/BrokerUsage.cs` | 加總各模組使用某個 MQTT 連線的設備數（各模組實作 `IBrokerUsage`），用來判斷連線能不能刪除 |
+
+## 模擬流程
+
+### 生產狀態機
+
+```mermaid
+stateDiagram-v2
+    state "待機<br/>operatingstatus = 0" as Idle
+    state "生產中<br/>operatingstatus = 2" as Running
+    state "暫停中<br/>operatingstatus = 1" as Paused
+
+    [*] --> Idle: 新增設備
+    Idle --> Running: 開始
+    Running --> Paused: 暫停
+    Paused --> Running: 繼續
+    Running --> Idle: 結束（PartCount 歸零）
+    Paused --> Idle: 結束（PartCount 歸零）
+```
+
+| 狀態 | operatingstatus | PartCount | operatingmode / cycletime |
+|---|---|---|---|
+| 待機 | 0 準備就緒 | 0 | 固定為最後一次的值 |
+| 生產中 | 2 運行中 | 每個發送間隔 +1 | 每次發送隨機 |
+| 暫停中 | 1 暫停中 | 保留，不再累加 | 固定為最後一次的值 |
+
+- 發送間隔同時是生產速度：PartCount =「暫停時的基準值 + 開始後經過的完整間隔數」，生產中的發送時間對齊每次 +1 的時間。因為是依時間計算，MQTT 斷線期間也會繼續累加。
+- 暫停、重啟或修改間隔時，未滿一個間隔的部分不計；修改間隔時保留已累計的件數，之後用新速度累加。
+- runtime 在發送開啟期間累計，operationtime 只在生產中累計，生產結束不歸零；兩者都會存檔，服務停機期間不計。
+- currentblock 生產中每秒換一行，暫停時固定，待機時為空字串。
+- 警報由使用者觸發，持續到解除為止，與生產狀態互相獨立（警報中仍可繼續生產）；停止發送的設備不可觸發。alarmhistory 照實際 ITRI 設備的格式，保留最近 10 筆警報（實際設備為 50 筆），最舊的在最前面，新警報接在最後面，滿 10 筆時排除最早的；格式細節見 [API](api.md)。
+- program 在每次從待機開始生產時更換。program 與警報都會存檔，重啟後維持原值。
+- 狀態不允許的操作不做任何事（例如待機時按暫停），API 回傳目前狀態。
+- 任何狀態改變都會立即發送一次，讓下游馬上看到。
+
+### 發送開關（模擬關機）
+
+```mermaid
+stateDiagram-v2
+    state "發送中<br/>依間隔發送" as On
+    state "送出離線訊息<br/>IsConnected = false" as Offline
+    state "停止發送<br/>不再發送" as Off
+
+    [*] --> On
+    On --> Offline: 關閉發送（生產中會先暫停）
+    Offline --> Off: 下一次發送時送出一次
+    Off --> On: 開啟發送
+    Offline --> On: 開啟發送（取消離線訊息）
+```
+
+- 關閉：生產中會先暫停（保留 PartCount），送出最後一次 `IsConnected = false` 後停止發送；關閉期間不能開始生產，但可以結束（歸零）。
+- 開啟：立即恢復依間隔發送，生產狀態與 PartCount 不變。
+
+### 電流環
+
+| 用電狀態 | 電流 | 累計用電量 |
+|---|---|---|
+| 運轉 | 依加工循環在待機電流與運轉電流之間變化 | 依功率增加 |
+| 待機（新增後的初始狀態） | 待機電流，起伏 ±2% | 依功率增加 |
+| 停機 | 0 | 不變，仍持續發送 |
+
+讀值由 `MachineLoad` 依電流環 Id、設定、狀態與時間算出，**不使用隨機數**，相同條件會得到相同結果。這是依 CNC 加工的一般特性建立的模型，不是現場量測資料：
+
+- **電流**：依序為快速定位、主軸加速、粗加工（最大電流）、換刀、主軸加速、精加工、換刀、鑽孔、上下料，之後重複。
+- **循環長短與起始位置**：由電流環 Id 決定，每個電流環不同（一次循環約 80～240 秒），所以曲線不會同步；同一個電流環則永遠固定。切換為運轉或重啟服務時，從自己的起始位置開始。
+- **功率因數**：隨負載變化，輕載約 0.5、滿載約 0.88。
+- **電壓**：凌晨偏高、下午偏低（±1%），負載越重壓降越大；同一時間所有電流環的電網起伏相同。
+- 功率 = 電壓 × 電流 × 功率因數。
+- 每個電流環在記憶體保留最近 5 分鐘成功發送的讀值，供戰情看板畫電流曲線；不存檔，重啟後重新累積。
+- 累計用電量 = 功率對時間的累加，不是隨機值，下游用差值算出的用電會與功率一致。會存檔，服務停機期間不計。
+- 反接：功率、功率因數為負值，累計用電量遞減；電流是有效值，仍為正。
+- 停止發送是模擬電表斷線：機台仍在用電，恢復後的第一筆會一次反映斷線期間的用電。這種設備沒有離線訊息。
+- 電流環與 ITRI 設備互相獨立，不會因為 ITRI 設備開始生產而自動變成運轉。
+
+### 發送排程
+
+以 ITRI 設備為例。電流環的流程相同，由 `EnergyMeterPublishWorker` 與 `EnergyMeterManager` 負責，每次只發送一則訊息，下一次固定排在原本的時間 + 間隔。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant W as ItriPublishWorker
+    participant DM as DeviceManager
+    participant D as Device
+    participant BM as MqttBrokerManager
+    participant B as MQTT Broker
+
+    loop 每 200ms
+        W->>DM: TakeDueMessages(now)
+        DM->>D: TakeDueMessage(now)
+        alt 到了發送時間
+            D-->>DM: ITRI 資料（下一次排在 now + 間隔）
+        else 還沒到 / 已停止發送
+            D-->>DM: null
+        end
+        DM-->>W: 本次要發送的設備清單
+        alt MQTT 已連線
+            W->>BM: PublishAsync × 11 個 Topic
+            BM->>B: PUBLISH（QoS 0）
+        else 尚未連線
+            W->>W: 略過，記錄錯誤
+        end
+        W->>DM: ReportPublished（成功時間 / 錯誤訊息）
+    end
+```
+
+1. `ItriPublishWorker` 每 200ms 呼叫 `DeviceManager.TakeDueMessages(now)`。
+2. 每台設備自己判斷是否到了發送時間；到了就產生資料，並排定下一次：生產中為下一次 PartCount +1 的時間，其他狀態為「現在 + 間隔」（MQTT 卡住後不會一次補發大量訊息）。
+3. Worker 對每台設備發送 11 個 Topic；該設備的 MQTT 連線尚未連上時略過，並記錄錯誤「MQTT「名稱」尚未連線，略過發送」。
+4. 發送結果（成功時間或錯誤訊息）回報給設備，顯示在 Web UI 與 API。
+
+### 存檔與重啟
+
+```mermaid
+flowchart TD
+    Op["新增 / 編輯 / 刪除 / 狀態改變"] -- "立即" --> Save
+    Tick["發送開啟的設備"] -- "每 30 秒" --> Save
+    Stop["正常關閉"] -- "完整寫一次" --> Save
+    Save["寫入暫存檔後取代<br/>設備：data/devices/{連線}/{設備}.json<br/>電流環：data/current-loops.json"]
+    Save -. "重啟" .-> Load["還原所有設備與電流環"]
+    Load --> Resume["生產中的設備、電流環的用電量<br/>從重啟當下繼續累加"]
+```
+
+- 新增、編輯、刪除、狀態改變時立即存檔；發送開啟的設備每 30 秒把 PartCount、累計時間寫回檔案，正常關閉時再完整寫一次。電流環的累計用電量也是每 30 秒寫回（包含停止發送的）。
+- ITRI 設備是每個 MQTT 連線一個資料夾、每台設備一個 JSON 檔，改變時只寫自己的檔案；電流環全部存在同一個檔案：
+
+```text
+data/
+├─ brokers.json                         # 自行新增的 MQTT 連線
+├─ current-loops.json                   # 電流環
+└─ devices/
+   ├─ default/                          # 系統預設連線
+   │  └─ CNC-01_1a2b3c4d.json           # {設備名稱}_{Id 前 8 碼}.json
+   └─ Line 2_5e6f7a8b/                  # {連線名稱}_{Id 前 8 碼}
+      └─ CNC-02_9c0d1e2f.json
+```
+
+- 資料夾與檔名只方便閱讀，載入時以檔案內容的 `id`、`brokerId` 為準；設備改名或換連線時檔案會自動搬移，連線改名則在該連線的設備下次存檔時搬移。
+- 舊版的 `data/devices.json` 會在啟動時自動轉成新格式，原檔改名為 `devices.json.migrated-時間戳記` 保留。
+- 重啟後還原所有設備；重啟前是生產中的設備，從重啟當下繼續累加（停機期間不計）。電流環維持原本的用電狀態，累計用電量從存檔的值繼續，加工循環與電流曲線重新開始。
+- 存檔失敗不影響模擬，只記錄錯誤日誌；設備檔損毀時會備份成 `*.corrupt-時間戳記` 並略過該設備，其他設備不受影響；`brokers.json`、`current-loops.json` 損毀時備份後以空清單啟動。
+
+## 限制
+
+- **只能單一實例執行**：設備狀態在記憶體中，同時跑多個實例會重複發送、互相覆蓋存檔。
+- **沒有登入與權限控管**：能連到網址的人都能新增、刪除設備與 MQTT 連線，請只在內部網路使用。
+- **MQTT 密碼為明文**：設定檔與 `data/brokers.json` 都是明文，請限制檔案與 volume 的存取權限。
+- **異常關閉最多遺失約 30 秒的 PartCount、累計時間與累計用電量**（正常關閉不會遺失）。
+- **部分欄位不擬真**：ITRI 的 IsConnected 在發送期間固定為 true，生產中的 cycletime 每次發送都是隨機值，operationtime 依實際生產時間累加，不等於 cycletime 總和；待機 / 暫停時固定的 operatingmode 與 cycletime 不會存檔，重啟後會重新隨機一次。電流環的讀值是模型計算的，不是現場量測資料。
+- **QoS 0、不保留訊息（retain = false）**：Broker 或網路異常時訊息可能遺失，新訂閱者要等下一次發送才會收到資料。
+- 發送間隔最短 1 秒、最長 3600 秒；每台 ITRI 設備每次發送 11 則訊息、電流環 1 則，設備數量很多時請留意 Broker 負載。

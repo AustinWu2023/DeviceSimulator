@@ -1,0 +1,432 @@
+@page "/"
+@inherits LivePageBase
+@inject DeviceManager Devices
+@inject EnergyMeterManager Meters
+@inject MqttBrokerManager Brokers
+@inject IJSRuntime JS
+
+<PageTitle>戰情看板 - DeviceSimulator</PageTitle>
+
+<div class="dashboard theme-@_theme" @ref="_root">
+    <header class="dash-header">
+        <div>
+            <h1>戰情看板</h1>
+            <p class="dash-sub">ITRI 設備與電流環即時狀態，每秒更新</p>
+        </div>
+        <div class="dash-meta">
+            <span class="dash-clock">@_now.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss")</span>
+            <MqttSummary Brokers="_brokers" Dark="true" />
+            <div class="theme-menu">
+                <button class="chip" aria-haspopup="menu" aria-expanded="@_themeMenuOpen" title="切換看板色調"
+                        @onclick="() => _themeMenuOpen = !_themeMenuOpen">
+                    <span class="theme-dot" style="background:@CurrentTheme.Swatch"></span> 色調 ▾
+                </button>
+                @if (_themeMenuOpen)
+                {
+                    <div class="menu-backdrop" @onclick="() => _themeMenuOpen = false"></div>
+                    <div class="theme-options" role="menu" @onkeydown="OnThemeMenuKey">
+                        @foreach (var (key, label, swatch) in Themes)
+                        {
+                            <button role="menuitemradio" aria-checked="@(_theme == key)" class="@(_theme == key ? "active" : null)"
+                                    @onclick="() => SetTheme(key)">
+                                <span class="theme-dot" style="background:@swatch"></span>
+                                <span class="theme-name">@label</span>
+                                <span class="theme-check">@(_theme == key ? "✓" : "")</span>
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+            <button class="chip" @onclick="ToggleFullscreen" title="適合投放到大螢幕">
+                @(_fullscreen ? "✕ 離開全螢幕" : "⛶ 全螢幕")
+            </button>
+        </div>
+    </header>
+
+    <nav class="dash-tabs" aria-label="設備類型">
+        <a href="./?tab=@ItriTab" class="@(ShowMeters ? null : "active")" aria-current="@(ShowMeters ? null : "page")">
+            ITRI <span class="chip-count">@_scopeCount</span>
+            @if (_errors > 0) { <span class="alert-icon" title="@_errors 台發送異常">⚠</span> }
+        </a>
+        <a href="./?tab=@MetersTab" class="@(ShowMeters ? "active" : null)" aria-current="@(ShowMeters ? "page" : null)">
+            電流環 <span class="chip-count">@_meters.Count</span>
+            @if (_meterErrors > 0) { <span class="alert-icon" title="@_meterErrors 個發送異常">⚠</span> }
+        </a>
+    </nav>
+
+    @if (!ShowMeters)
+    {
+        <section class="kpi-row">
+            <div class="kpi">
+                <div class="kpi-label">設備總數</div>
+                <div class="kpi-value">@_scopeCount</div>
+                <div class="kpi-note">控制器連線 @_controllerOnline / @_scopeCount</div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-label"><span class="dot good"></span>生產中</div>
+                <div class="kpi-value">@_running</div>
+                <div class="kpi-note">@Percent(_running, _scopeCount)</div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-label"><span class="dot warning"></span>暫停中</div>
+                <div class="kpi-value">@_paused</div>
+                <div class="kpi-note">@Percent(_paused, _scopeCount)</div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-label"><span class="dot idle"></span>待機</div>
+                <div class="kpi-value">@_idle</div>
+                <div class="kpi-note">@Percent(_idle, _scopeCount)</div>
+            </div>
+            <div class="kpi @(_errors > 0 ? "alert" : null)">
+                <div class="kpi-label">
+                    @if (_errors > 0) { <span class="alert-icon">⚠</span> }
+                    發送異常
+                </div>
+                <div class="kpi-value">@_errors</div>
+                <div class="kpi-note">@(_errors > 0 ? "最近一次發送失敗的設備數" : "全部正常")</div>
+            </div>
+        </section>
+
+        <div class="dash-filters">
+            <div class="chips" role="group" aria-label="依生產狀態篩選">
+                @foreach (var (key, label) in DeviceStatusFilter.Options)
+                {
+                    <button class="chip @(_filter == key ? "active" : null)" aria-pressed="@(_filter == key)" @onclick="() => _filter = key">
+                        @label <span class="chip-count">@CountFor(key)</span>
+                    </button>
+                }
+            </div>
+            <BrokerFilter Brokers="_brokers" @bind-Value="_brokerFilter" @bind-Value:after="Refresh" />
+        </div>
+
+        @if (_devices.Count == 0)
+        {
+            <div class="dash-empty">
+                尚未新增任何模擬設備，請先到 <NavLink href="itri-devices">ITRI</NavLink> 頁新增。
+            </div>
+        }
+        else
+        {
+            <section class="device-grid">
+                @foreach (var d in _devices.Where(Matches))
+                {
+                    var c = d.LastData?.Controller;
+                    <article class="device-card @(d.PublishEnabled ? d.State.ToCssClass() : "off")">
+                        <div class="card-head">
+                            <div class="card-title">
+                                <div class="card-name">@d.Name</div>
+                                <code class="card-topic" title="@d.BaseTopic">@d.BaseTopic</code>
+                                <div class="card-broker">
+                                    <span class="@(Brokers.IsConnected(d.BrokerId) ? "ok" : "bad")">@(Brokers.IsConnected(d.BrokerId) ? "●" : "✕")</span>
+                                    MQTT：@d.BrokerName
+                                </div>
+                            </div>
+                            @if (d.PublishEnabled)
+                            {
+                                <span class="state-tag @d.State.ToCssClass()">
+                                    <span class="icon">@d.State.ToIcon()</span>@d.State.ToText()
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="state-tag off"><span class="icon">⏻</span>停止發送</span>
+                            }
+                        </div>
+
+                        <div class="card-count">
+                            <div class="kpi-label">PartCount</div>
+                            <div class="count-value">@d.PartCount.ToString("N0")</div>
+                        </div>
+
+                        <dl class="card-facts">
+                            <div>
+                                <dt>加工模式</dt>
+                                <dd>@(c is null ? "—" : ModeText(c.OperatingMode))</dd>
+                            </div>
+                            <div>
+                                <dt>控制器</dt>
+                                <dd>
+                                    @if (d.LastData is null) { <span>—</span> }
+                                    else if (d.LastData.IsConnected) { <span><span class="ok">●</span> 連線</span> }
+                                    else { <span><span class="bad">✕</span> 斷線</span> }
+                                </dd>
+                            </div>
+                            <div>
+                                <dt>Cycle Time</dt>
+                                <dd>@(c is null ? "—" : FormatSpan(c.CycleTime))</dd>
+                            </div>
+                            <div>
+                                <dt>最近更新</dt>
+                                <dd>@Ago(d.LastPublishedAt)</dd>
+                            </div>
+                            <div>
+                                <dt>累計開機時間</dt>
+                                <dd>@(c is null ? "—" : FormatSpan(c.Runtime))</dd>
+                            </div>
+                            <div>
+                                <dt>累積加工時間</dt>
+                                <dd>@(c is null ? "—" : FormatSpan(c.OperationTime))</dd>
+                            </div>
+                            <div>
+                                <dt>程式</dt>
+                                <dd>@(c is null ? "—" : c.Program)</dd>
+                            </div>
+                            <div>
+                                <dt>警報</dt>
+                                <dd>
+                                    @if (c is null) { <span>—</span> }
+                                    else if (c.AlarmStatus) { <span class="alarm-on"><span class="alert-icon">⚠</span> 警報中</span> }
+                                    else { <span><span class="ok">●</span> 正常</span> }
+                                </dd>
+                            </div>
+                            <div class="wide">
+                                <dt>當前 NC code</dt>
+                                <dd>@(string.IsNullOrEmpty(c?.CurrentBlock) ? "—" : c.CurrentBlock)</dd>
+                            </div>
+                            <div class="wide">
+                                <dt>最近警報</dt>
+                                @* 原始資料最新的在最後面（與實際設備一致）；提示框改為最新的在最上面 *@
+                                @{ var alarms = (c?.AlarmHistory ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries); }
+                                <dd title="@string.Join("\n", Enumerable.Reverse(alarms))">@(alarms.Length == 0 ? "—" : alarms.Length == 1 ? alarms[0] : $"{alarms[^1]}（共 {alarms.Length} 筆）")</dd>
+                            </div>
+                        </dl>
+
+                        @if (d.LastError is not null)
+                        {
+                            <div class="card-error"><span class="alert-icon">⚠</span> @d.LastError</div>
+                        }
+                    </article>
+                }
+            </section>
+        }
+    }
+    else
+    {
+        <section class="kpi-row">
+            <div class="kpi">
+                <div class="kpi-label">電流環總數</div>
+                <div class="kpi-value">@_meters.Count</div>
+                <div class="kpi-note">目前總功率 @((_meterWatts / 1000).ToString("N2")) kW</div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-label"><span class="dot good"></span>運轉</div>
+                <div class="kpi-value">@MeterCount(LoadState.Running)</div>
+                <div class="kpi-note">@Percent(MeterCount(LoadState.Running), _meters.Count)</div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-label"><span class="dot warning"></span>待機</div>
+                <div class="kpi-value">@MeterCount(LoadState.Standby)</div>
+                <div class="kpi-note">@Percent(MeterCount(LoadState.Standby), _meters.Count)</div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-label"><span class="dot hollow"></span>停機</div>
+                <div class="kpi-value">@MeterCount(LoadState.Off)</div>
+                <div class="kpi-note">@Percent(MeterCount(LoadState.Off), _meters.Count)</div>
+            </div>
+            <div class="kpi @(_meterErrors > 0 ? "alert" : null)">
+                <div class="kpi-label">
+                    @if (_meterErrors > 0) { <span class="alert-icon">⚠</span> }
+                    發送異常
+                </div>
+                <div class="kpi-value">@_meterErrors</div>
+                <div class="kpi-note">@(_meterErrors > 0 ? "最近一次發送失敗的電流環數" : "全部正常")</div>
+            </div>
+        </section>
+
+        @if (_brokers.Count > 1)
+        {
+            <div class="dash-filters">
+                <BrokerFilter Brokers="_brokers" @bind-Value="_brokerFilter" @bind-Value:after="Refresh" />
+            </div>
+        }
+
+        @if (_meters.Count == 0)
+        {
+            <div class="dash-empty">
+                @if (_brokerFilter.Length > 0) { <text>此 MQTT 連線沒有電流環。</text> }
+                else { <text>尚未新增任何電流環，請先到 <NavLink href="power-analyzers">電流環</NavLink> 頁新增。</text> }
+            </div>
+        }
+        else
+        {
+            <section class="device-grid">
+                @foreach (var meter in _meters)
+                {
+                    var m = meter.LastData;
+                    <article class="device-card @(meter.PublishEnabled ? MeterClass(meter.State) : "off")" @key="meter.Id">
+                        <div class="card-head">
+                            <div class="card-title">
+                                <div class="card-name">@meter.Settings.Name@(meter.Settings.Reversed ? "（反接）" : "")</div>
+                                <code class="card-topic" title="@meter.Settings.Topic">@meter.Settings.Topic</code>
+                                <div class="card-broker">
+                                    <span class="@(Brokers.IsConnected(meter.Settings.BrokerId) ? "ok" : "bad")">@(Brokers.IsConnected(meter.Settings.BrokerId) ? "●" : "✕")</span>
+                                    MQTT：@meter.BrokerName
+                                </div>
+                            </div>
+                            @if (meter.PublishEnabled)
+                            {
+                                <span class="state-tag @MeterClass(meter.State)"><span class="icon">@meter.State.ToIcon()</span>@meter.State.ToText()</span>
+                            }
+                            else
+                            {
+                                <span class="state-tag off"><span class="icon">⏻</span>停止發送</span>
+                            }
+                        </div>
+
+                        <div class="card-count">
+                            <div class="kpi-label">電流</div>
+                            <div class="count-value">@(m is null ? "—" : (m.Current / 1000).ToString("0.00"))<span class="count-unit">A</span></div>
+                            <CurrentChart Samples="meter.History" Now="_now" LimitAmps="meter.Settings.RunningCurrent" IntervalMs="meter.Settings.IntervalMs" />
+                        </div>
+
+                        <dl class="card-facts">
+                            <div><dt>功率</dt><dd>@(m is null ? "—" : $"{m.PowerConsumption:N0} W")</dd></div>
+                            <div><dt>累計用電量</dt><dd>@meter.TotalEnergy.ToString("N3") kWh</dd></div>
+                            <div><dt>電壓</dt><dd>@(m is null ? "—" : $"{m.Voltage:0.0} V")</dd></div>
+                            <div><dt>功率因數</dt><dd>@(m is null ? "—" : m.PowerFactor.ToString("0.00"))</dd></div>
+                            <div><dt>頻率</dt><dd>@(m is null ? "—" : $"{m.Frequence:0.00} Hz")</dd></div>
+                            <div><dt>最近更新</dt><dd>@Ago(meter.LastPublishedAt)</dd></div>
+                        </dl>
+
+                        @if (meter.LastError is not null)
+                        {
+                            <div class="card-error"><span class="alert-icon">⚠</span> @meter.LastError</div>
+                        }
+                    </article>
+                }
+            </section>
+        }
+    }
+</div>
+
+@code {
+    /// <summary>ITRI 頁籤；網址沒有 tab 時（首頁 /）也顯示 ITRI</summary>
+    private const string ItriTab = "itri";
+    private const string MetersTab = "power-analyzers";
+
+    /// <summary>舊的頁籤名稱，大螢幕可能已用這個網址開啟，仍要能顯示電流環</summary>
+    private const string LegacyMetersTab = "current-loops";
+
+    /// <summary>目前的頁籤，放在網址中，重新整理後不變，也可以讓不同螢幕各開一頁</summary>
+    [SupplyParameterFromQuery] private string? Tab { get; set; }
+
+    private bool ShowMeters => Tab is MetersTab or LegacyMetersTab;
+
+    private IReadOnlyList<DeviceSnapshot> _devices = [];
+    private IReadOnlyList<EnergyMeterSnapshot> _meters = []; // 已依 MQTT 連線篩選
+    private IReadOnlyList<BrokerSnapshot> _brokers = [];
+    private DateTimeOffset _now = DateTimeOffset.UtcNow;
+    private string _filter = DeviceStatusFilter.All;
+    private string _brokerFilter = "";
+
+    private static readonly (string Key, string Label, string Swatch)[] Themes =
+    [
+        ("navy", "深海藍", "#13223a"),
+        ("slate", "石板灰", "#252b34"),
+        ("light", "淺色", "#ffffff"),
+        ("black", "純黑", "#0b0b0b")
+    ];
+    private string _theme = "navy";
+    private bool _themeMenuOpen;
+    private (string Key, string Label, string Swatch) CurrentTheme => Themes.First(t => t.Key == _theme);
+
+    private void OnThemeMenuKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") _themeMenuOpen = false;
+    }
+    private bool _fullscreen;
+    private ElementReference _root;
+    private double _meterWatts;
+    private int _meterErrors;
+    private int _scopeCount, _running, _paused, _idle, _errors, _controllerOnline;
+
+    protected override async Task OnRefreshedAsync()
+    {
+        if (!_fullscreen) return;
+        // 使用者按 Esc 離開全螢幕時同步按鈕文字
+        try { _fullscreen = await JS.InvokeAsync<bool>("mockcnc.isFullscreen"); }
+        catch (JSDisconnectedException) { }
+        catch (InvalidOperationException) { } // 預先轉譯階段尚無 JS
+    }
+
+    protected override void Refresh()
+    {
+        _now = DateTimeOffset.UtcNow;
+        _devices = Devices.GetAll();
+        _brokers = Brokers.GetAll();
+        // KPI 依目前選擇的 MQTT 連線計算
+        var scope = _devices.Where(MatchesBroker).ToList();
+        _scopeCount = scope.Count;
+        _running = scope.Count(d => d.State == ProductionState.Running);
+        _paused = scope.Count(d => d.State == ProductionState.Paused);
+        _idle = scope.Count(d => d.State == ProductionState.Idle);
+        _errors = scope.Count(d => d.LastError is not null);
+        _controllerOnline = scope.Count(d => d.LastData?.IsConnected == true);
+
+        _meters = Meters.GetAll().Where(meter => MatchesBroker(meter.Settings.BrokerId)).ToList();
+        _meterErrors = _meters.Count(meter => meter.LastError is not null);
+        // 反接的功率為負值，取絕對值才是實際用電；停止發送的讀值已過時，不列入
+        _meterWatts = _meters.Where(meter => meter.PublishEnabled).Sum(meter => Math.Abs(meter.LastData?.PowerConsumption ?? 0));
+    }
+
+    private bool Matches(DeviceSnapshot d) => DeviceStatusFilter.Matches(d, _filter) && MatchesBroker(d);
+
+    private bool MatchesBroker(DeviceSnapshot d) => MatchesBroker(d.BrokerId);
+
+    private bool MatchesBroker(Guid brokerId) => _brokerFilter.Length == 0 || brokerId.ToString() == _brokerFilter;
+
+    private int MeterCount(LoadState state) => _meters.Count(meter => meter.State == state);
+
+    private int CountFor(string key) => _devices.Count(d => DeviceStatusFilter.Matches(d, key) && MatchesBroker(d));
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        var saved = await JS.InvokeAsync<string?>("mockcnc.getTheme");
+        if (saved is not null && Themes.Any(t => t.Key == saved) && saved != _theme)
+        {
+            _theme = saved;
+            StateHasChanged();
+        }
+    }
+
+    private async Task SetTheme(string theme)
+    {
+        _theme = theme;
+        _themeMenuOpen = false;
+        await JS.InvokeVoidAsync("mockcnc.setTheme", theme);
+    }
+
+    private async Task ToggleFullscreen()
+    {
+        _fullscreen = await JS.InvokeAsync<bool>("mockcnc.toggleFullscreen", _root);
+    }
+
+    private static string Percent(int n, int total) => total == 0 ? "—" : $"佔 {n * 100.0 / total:0}%";
+
+    private string Ago(DateTimeOffset? at)
+    {
+        if (at is null) return "—";
+        var sec = Math.Max(0, (int)(_now - at.Value).TotalSeconds);
+        return sec < 60 ? $"{sec} 秒前" : sec < 3600 ? $"{sec / 60} 分鐘前" : at.Value.ToLocalTime().ToString("HH:mm:ss");
+    }
+
+    private static string FormatSpan(TimeSpan t) =>
+        t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t:mm\\:ss}" : t.ToString("mm\\:ss");
+
+    private static string ModeText(int mode) => mode switch
+    {
+        0 => "JOG 寸動",
+        1 => "MDI 手動",
+        2 => "MEM 自動",
+        _ => mode.ToString()
+    };
+
+    // 待機用黃色，與電流環頁一致，也和停機（灰色）區分
+    private static string MeterClass(LoadState s) => s switch
+    {
+        LoadState.Running => "running",
+        LoadState.Standby => "paused",
+        _ => "idle"
+    };
+}
