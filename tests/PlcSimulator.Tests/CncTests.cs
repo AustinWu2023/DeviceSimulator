@@ -330,6 +330,63 @@ public class CncTests
         Assert.Null(plc.CncState);
     }
 
+    // ---------- 三菱、歐姆龍 ----------
+
+    [Theory]
+    [InlineData(CncState.Machining, null, "AUT", true, true, false, true)]
+    [InlineData(CncState.FeedHold, null, "HLD", true, false, true, true)]
+    [InlineData(CncState.Alarm, "P33", "BST", true, false, false, true)]
+    [InlineData(CncState.Alarm, "S03 0052", "RDY", false, false, false, false)] // 伺服警報會關閉 SA 與 OP
+    [InlineData(CncState.EmergencyStop, null, "EMG", false, false, false, false)]
+    [InlineData(CncState.Idle, null, "RDY", false, false, false, true)]
+    public void Mitsubishi_signals_follow_the_state(
+        CncState state, string? alarm, string status, bool op, bool stl, bool spl, bool sa)
+    {
+        var plc = Plc.Create(Settings([.. PlcManager.DefaultTagsOf(PlcCategory.MitsubishiCnc)]) with { Category = PlcCategory.MitsubishiCnc }, T0);
+        Run(plc, 0, 10);
+        plc.SetCncState(state, alarm);
+
+        Assert.Equal(new object?[] { status, op, stl, spl, sa },
+            new[] { "RunStatus", "OP", "STL", "SPL", "SA" }.Select(n => Value(plc, n)));
+    }
+
+    [Theory]
+    [InlineData(PlcCategory.Melsec, "M0", PlcDataType.Bool, true)]
+    [InlineData(PlcCategory.Melsec, "x1a", PlcDataType.Bool, true)]
+    [InlineData(PlcCategory.Melsec, "Y17", PlcDataType.Bool, true)]
+    [InlineData(PlcCategory.Melsec, "D100.F", PlcDataType.Bool, true)]
+    [InlineData(PlcCategory.Melsec, "D100", PlcDataType.Real, true)]
+    [InlineData(PlcCategory.Melsec, "W1A", PlcDataType.Int16, true)]
+    [InlineData(PlcCategory.Melsec, "ZR100", PlcDataType.Int32, true)]
+    [InlineData(PlcCategory.Melsec, "", PlcDataType.Bool, true)]
+    [InlineData(PlcCategory.Melsec, "D100", PlcDataType.Bool, false)]
+    [InlineData(PlcCategory.Melsec, "D100.G", PlcDataType.Bool, false)]
+    [InlineData(PlcCategory.Melsec, "M0", PlcDataType.Int16, false)]
+    [InlineData(PlcCategory.Melsec, "M1A", PlcDataType.Bool, false)]
+    [InlineData(PlcCategory.Melsec, "DB1.DBW2", PlcDataType.Int16, false)]
+    [InlineData(PlcCategory.Sysmac, "0.00", PlcDataType.Bool, true)]
+    [InlineData(PlcCategory.Sysmac, "CIO 1.03", PlcDataType.Bool, true)]
+    [InlineData(PlcCategory.Sysmac, "w0.15", PlcDataType.Bool, true)]
+    [InlineData(PlcCategory.Sysmac, "%D100.8", PlcDataType.Bool, true)]
+    [InlineData(PlcCategory.Sysmac, "D100", PlcDataType.Real, true)]
+    [InlineData(PlcCategory.Sysmac, "E0_100", PlcDataType.Int16, true)]
+    [InlineData(PlcCategory.Sysmac, "W0.16", PlcDataType.Bool, false)]
+    [InlineData(PlcCategory.Sysmac, "W0", PlcDataType.Bool, false)]
+    [InlineData(PlcCategory.Sysmac, "W0.00", PlcDataType.Int16, false)]
+    [InlineData(PlcCategory.Sysmac, "M0", PlcDataType.Int16, false)]
+    public void Melsec_and_sysmac_addresses_must_match_the_data_type(PlcCategory category, string address, PlcDataType type, bool valid)
+    {
+        var tag = new PlcTag("A", address, type, InitialValue: type == PlcDataType.Bool ? "false" : "0");
+        Assert.Equal(valid, Plc.GetValidationError(Settings(tag) with { Category = category }) is null);
+    }
+
+    [Fact]
+    public void Default_tags_of_every_category_are_valid()
+    {
+        foreach (var category in Enum.GetValues<PlcCategory>())
+            Assert.Null(Plc.GetValidationError(Settings([.. PlcManager.DefaultTagsOf(category)]) with { Category = category }));
+    }
+
     // ---------- 存檔 ----------
 
     [Fact]

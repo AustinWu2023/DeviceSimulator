@@ -10,7 +10,7 @@ public abstract class PlcFields
     /// <summary>PLC 名稱，是 Topic 的最後一段（新增時留空則自動命名為 plc-xx）</summary>
     public string? Name { get; set; }
 
-    /// <summary>類別：Generic 通用（預設）/ Fanuc / Mazak / Sinumerik / S7。新增後不可變更</summary>
+    /// <summary>類別：Generic 通用（預設）/ Fanuc / Mazak / Sinumerik / S7 / MitsubishiCnc / Melsec / Sysmac。新增後不可變更</summary>
     public PlcCategory? Category { get; set; }
 
     /// <summary>Topic 前綴（新增時不帶則由 MQTT 連線的預設前綴推算，例：factory/line1/plc）</summary>
@@ -40,13 +40,13 @@ public sealed class PlcTagFields
     /// <summary>點位名稱，同一台 PLC 內不可重複</summary>
     public string? Name { get; set; }
 
-    /// <summary>位址，可省略；只是標示。FANUC 會檢查 PMC 位址格式，Bool 要指定位元，例：F0.7；S7 會檢查 S7 位址格式，例：DB1.DBW2</summary>
+    /// <summary>位址，可省略；只是標示。FANUC 會檢查 PMC 位址格式，Bool 要指定位元，例：F0.7；S7 會檢查 S7 位址格式，例：DB1.DBW2；Melsec 與 Sysmac 會檢查各自的格式，例：D100、W0.00</summary>
     public string? Address { get; set; }
 
     /// <summary>型別：Bool / Int16 / Int32 / Real / String，預設 Int16。連動時由 signal 決定，不需要帶</summary>
     public PlcDataType DataType { get; set; } = PlcDataType.Int16;
 
-    /// <summary>變化方式：Fixed 固定 / Increment 遞增 / Random 隨機 / Toggle 切換（僅 Bool）/ Linked 連動 CNC 資料（僅 FANUC、Mazak、SINUMERIK），預設 Fixed</summary>
+    /// <summary>變化方式：Fixed 固定 / Increment 遞增 / Random 隨機 / Toggle 切換（僅 Bool）/ Linked 連動 CNC 資料（僅 FANUC、Mazak、SINUMERIK、三菱 M80 / M800），預設 Fixed</summary>
     public PlcTagMode Mode { get; set; } = PlcTagMode.Fixed;
 
     /// <summary>固定值或起始值，一律以字串表示，例："100"、"true"。不帶時 Bool 為 false、數值為 0（遞增時為下限）、String 為空字串</summary>
@@ -93,7 +93,7 @@ public sealed class SetCncStateRequest
     /// <summary>Idle 待機 / Machining 加工中 / FeedHold 進給保持 / Alarm 警報 / EmergencyStop 緊急停止</summary>
     public CncState? State { get; set; }
 
-    /// <summary>要觸發的警報代號，只用於 Alarm，例：SP9001（FANUC）、41（Mazak）、25201（SINUMERIK）。不帶時使用第一種</summary>
+    /// <summary>要觸發的警報代號，只用於 Alarm，例：SP9001（FANUC）、41（Mazak）、25201（SINUMERIK）、M01 0007（三菱）。不帶時使用第一種</summary>
     public string? AlarmCode { get; set; }
 }
 

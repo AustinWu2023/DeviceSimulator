@@ -59,7 +59,7 @@ public sealed class CreatePlcEndpoint(PlcManager plcs, MqttBrokerManager brokers
         Summary(s =>
         {
             s.Summary = "新增 PLC";
-            s.Description = "新增後立即以 RUN 狀態開始依間隔發送。不帶 tags 時使用該類別的範例點位；category 為 Fanuc、Mazak 或 Sinumerik 時範例點位包含主軸、進給、座標等 CNC 資料。";
+            s.Description = "新增後立即以 RUN 狀態開始依間隔發送。不帶 tags 時使用該類別的範例點位；category 為 Fanuc、Mazak、Sinumerik 或 MitsubishiCnc 時範例點位包含主軸、進給、座標等 CNC 資料。";
             s.ExampleRequest = new CreatePlcRequest
             {
                 Name = "plc-01",

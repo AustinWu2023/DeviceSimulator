@@ -89,7 +89,7 @@
 
 ### PLC
 
-CNC（FANUC、Mazak、SINUMERIK）也使用這組 API，網頁才分成 CNC 與 PLC 兩頁。
+CNC（FANUC、Mazak、SINUMERIK、三菱 M80 / M800）也使用這組 API，網頁才分成 CNC 與 PLC 兩頁。
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
@@ -107,20 +107,20 @@ CNC（FANUC、Mazak、SINUMERIK）也使用這組 API，網頁才分成 CNC 與 
 | 欄位 | 說明 |
 |---|---|
 | `name` | PLC 名稱；新增時留空會自動命名為 `plc-xx` |
-| `category` | 類別：`Generic` 通用（預設）、`S7`（以上為 PLC）、`Fanuc`、`Mazak`、`Sinumerik`（以上為 CNC）；新增後不可變更 |
+| `category` | 類別：`Generic` 通用（預設）、`S7`、`Melsec` 三菱 MELSEC、`Sysmac` 歐姆龍 SYSMAC（以上為 PLC）、`Fanuc`、`Mazak`、`Sinumerik`、`MitsubishiCnc` 三菱 M80 / M800（以上為 CNC）；新增後不可變更 |
 | `brokerId` | MQTT 連線 Id，不帶則使用預設連線 |
 | `topicPrefix` | Topic 前綴；新增時不帶則由連線的預設前綴推算：在後面加上 `/plc` |
 | `intervalSeconds` | 發送間隔（秒），1～3600，預設 1；點位的值也是每個間隔變化一次 |
-| `tags` | 點位清單，1～200 個；新增時不帶則使用該類別的範例點位（通用 4 個、S7 8 個、FANUC 24 個、Mazak 20 個、SINUMERIK 20 個） |
+| `tags` | 點位清單，1～200 個；新增時不帶則使用該類別的範例點位（通用 4 個；S7、MELSEC、SYSMAC 各 8 個；FANUC 24 個、Mazak 20 個、SINUMERIK 20 個、三菱 M80 / M800 23 個） |
 
 `tags` 每個點位的欄位：
 
 | 欄位 | 說明 |
 |---|---|
 | `name` | 必填，同一台 PLC 內不可重複 |
-| `address` | 位址，可省略，有填時不可重複。通用、Mazak、SINUMERIK 只是標示，不檢查格式（例：`D100`、`DB1.DBW0`）；FANUC 須為 PMC 位址，`Bool` 要指定位元（例：`F0.7`），其他型別不可指定（例：`D100`）；S7 的位址寬度須與型別相符，見下方 |
+| `address` | 位址，可省略，有填時不可重複。通用、Mazak、SINUMERIK、三菱 M80 / M800 只是標示，不檢查格式（例：`D100`、`DB1.DBW0`）；FANUC 須為 PMC 位址，`Bool` 要指定位元（例：`F0.7`），其他型別不可指定（例：`D100`）；S7、MELSEC、SYSMAC 的格式須與型別相符，見下方 |
 | `dataType` | `Bool`、`Int16`（預設）、`Int32`、`Real`、`String` |
-| `mode` | `Fixed` 固定（預設）、`Increment` 遞增、`Random` 隨機、`Toggle` 切換、`Linked` 連動 CNC 資料（僅 FANUC、Mazak、SINUMERIK）。`Bool` 可用固定、切換、隨機；數值可用固定、遞增、隨機；`String` 只能固定 |
+| `mode` | `Fixed` 固定（預設）、`Increment` 遞增、`Random` 隨機、`Toggle` 切換、`Linked` 連動 CNC 資料（僅 CNC 類別）。`Bool` 可用固定、切換、隨機；數值可用固定、遞增、隨機；`String` 只能固定 |
 | `initialValue` | 固定值或起始值，**一律用字串**，例：`"100"`、`"true"`；隨機時不使用 |
 | `min`、`max` | 數值遞增與隨機的上下限（包含），預設 0、100 |
 | `step` | 遞增量，預設 1，可為負數；超出上下限時從另一端重新開始 |
@@ -135,20 +135,39 @@ S7 的位址格式（開頭的 `%` 可省略，區域為 `I`、`Q`、`M` 或 `DB
 | Int32、Real | D（4 位元組） | `MD20`、`DB1.DBD4` |
 | String | B，填起始位元組 | `DB1.DBB10` |
 
-不檢查位址範圍是否互相重疊。
+MELSEC 的裝置格式：
+
+| 型別 | 格式 | 例 |
+|---|---|---|
+| Bool | 位元裝置 `X`、`Y`、`B`、`SB`（十六進位），`M`、`L`、`F`、`V`、`S`、`SM`（十進位） | `M0`、`X1A` |
+| Bool | 字裝置加上位元 0～F | `D100.0`、`D100.F` |
+| 其他 | 字裝置 `D`、`R`、`ZR`、`SD`（十進位），`W`、`SW`（十六進位）；Int32、Real、String 填起始編號 | `D100`、`W1A` |
+
+FX 系列的 `X`、`Y` 是八進位，這裡不區分機種，因此不會擋下 `X8` 這類 FX 不存在的編號。計時器、計數器與 `K4M0` 這類位數指定不支援。
+
+SYSMAC 的位址格式（開頭的 `%` 可省略，區域為 CIO（可省略）、`W`、`H`、`A`、`D`、`E`）：
+
+| 型別 | 格式 | 例 |
+|---|---|---|
+| Bool | 字編號加上位元 00～15 | `0.00`、`W0.00`、`D100.08` |
+| 其他 | 字編號；Int32、Real、String 填起始編號 | `D100`、`E0_100` |
+
+NJ / NX 以變數名稱存取時，位址留空、把變數名稱填在 `name`。計時器與計數器不支援。
+
+以上都不檢查編號是否超出機種範圍，也不檢查位址範圍是否互相重疊。
 
 `signal` 可用的值：
 
 | `signal` | 型別 | 說明 |
 |---|---|---|
-| `AutoOperation` | Bool | 自動運轉中（OP），進給保持與加工中發生警報時仍為 true |
+| `AutoOperation` | Bool | 自動運轉中（OP），進給保持與加工中發生警報時仍為 true；三菱的伺服警報（`S03`）會變成 false |
 | `CycleStart` | Bool | 循環啟動中（STL） |
 | `FeedHold` | Bool | 進給保持中（SPL） |
-| `ServoReady` | Bool | 伺服準備完成（SA） |
+| `ServoReady` | Bool | 伺服準備完成（SA），緊急停止與三菱的伺服警報（`S03`）時為 false |
 | `Alarm` | Bool | 警報中（AL） |
 | `EmergencyStop` | Bool | 緊急停止（\*ESP），負邏輯：true 為正常 |
-| `RunStatus` | String | 運轉狀態。FANUC：STRT、HOLD、STOP、`****`（重置）、EMG；Mazak：ACTIVE、FEED_HOLD、STOPPED、READY；SINUMERIK：in progress、stopped、aborted |
-| `ProgramName` | String | 加工程式名稱，固定為 `O1001`（FANUC）、`1001`（Mazak）、`PART_1001.MPF`（SINUMERIK） |
+| `RunStatus` | String | 運轉狀態。FANUC：STRT、HOLD、STOP、`****`（重置）、EMG；Mazak：ACTIVE、FEED_HOLD、STOPPED、READY；SINUMERIK：in progress、stopped、aborted；三菱：AUT、HLD、BST（單節停止）、RDY、EMG |
+| `ProgramName` | String | 加工程式名稱，固定為 `O1001`（FANUC）、`1001`（Mazak）、`PART_1001.MPF`（SINUMERIK）、`1001`（三菱） |
 | `ToolNumber` | Int32 | 刀具編號 |
 | `SpindleSpeed` | Int16 | 主軸實際轉速（rpm） |
 | `SpindleLoad` | Real | 主軸負載（%） |
@@ -158,10 +177,10 @@ S7 的位址格式（開頭的 `%` 可省略，區域為 `I`、`Q`、`M` 或 `DB
 | `PartCount` | Int32 | 加工件數 |
 | `CycleTime` | Int32 | 本次循環已加工秒數 |
 | `OperationTime` | Int32 | 累計加工秒數 |
-| `AlarmType` | String | 警報類別：FANUC 為 SP、OT、PS、SV；Mazak 為 A 操作、B 程式或刀具資料、C 伺服；SINUMERIK 為 NC。沒有警報時為空字串 |
-| `AlarmNumber` | Int16 | 警報號碼，沒有警報時為 0 |
+| `AlarmType` | String | 警報類別：FANUC 為 SP、OT、PS、SV；Mazak 為 A 操作、B 程式或刀具資料、C 伺服；SINUMERIK 為 NC；三菱為 M01 操作、P 程式、S03 伺服、EMG 緊急停止。沒有警報時為空字串 |
+| `AlarmNumber` | Int16 | 警報號碼，沒有警報時為 0；三菱的 EMG 沒有號碼，也是 0 |
 | `AlarmMessage` | String | 警報訊息，沒有警報時為空字串 |
-| `ControllerMode` | String | 運轉模式，固定為 MEM（FANUC）、AUTOMATIC（Mazak）、AUTO（SINUMERIK） |
+| `ControllerMode` | String | 運轉模式，固定為 MEM（FANUC）、AUTOMATIC（Mazak）、AUTO（SINUMERIK）、MEMORY（三菱） |
 | `EmergencyStopStatus` | String | 緊急停止文字：ARMED 正常、TRIGGERED 緊急停止 |
 | `Condition` | String | 警報狀態文字：NORMAL、FAULT |
 | `ProgramStatus` | Int16 | 程式狀態代號，值與 SINUMERIK 的 progStatus 相同：2 停止、3 執行中、5 中止 |
@@ -185,8 +204,12 @@ S7 的位址格式（開頭的 `%` 可省略，區域為 `I`、`Q`、`M` 或 `DB
 | SINUMERIK | `10620` | Channel 1: Block N120 axis X at software limit switch + |
 | SINUMERIK | `21614` | Channel 1: Axis X hardware limit switch + |
 | SINUMERIK | `12080` | Channel 1: Block N120 syntax error in text G991 |
+| 三菱 M80 / M800 | `M01 0007`（預設） | S/W stroke end axis exists |
+| 三菱 M80 / M800 | `M01 0006` | H/W stroke end axis exists |
+| 三菱 M80 / M800 | `P33` | Format error |
+| 三菱 M80 / M800 | `S03 0052` | Servo alarm: NR (Excessive error 1) |
 
-Mazak 緊急停止時會自動發生 3 號警報 EMERGENCY STOP，SINUMERIK 為 3000 Emergency stop，不需要另外觸發。
+Mazak 緊急停止時會自動發生 3 號警報 EMERGENCY STOP，SINUMERIK 為 3000 Emergency stop，三菱為 EMG Emergency stop EXIN，不需要另外觸發。
 
 編輯時，型別、變化方式與 `initialValue` 都沒變，且目前的值仍在上下限內的點位會保留目前的值，其他點位從起始值重新開始。連動的點位一律為 CNC 目前的值，編輯不會中斷加工循環。
 
@@ -237,15 +260,23 @@ curl -X POST http://localhost:9200/api/plcs \
 
 # 新增 SINUMERIK，再觸發指定的警報
 curl -X POST http://localhost:9200/api/plcs \
-  -H "Content-Type: application/json" \
+  -H 'Content-Type: application/json' \
   -d '{"name":"siemens-01","category":"Sinumerik"}'
 curl -X POST http://localhost:9200/api/plcs/{id}/cnc-state \
-  -H "Content-Type: application/json" \
+  -H 'Content-Type: application/json' \
   -d '{"state":"Alarm","alarmCode":"10620"}'
+
+# 新增三菱 MELSEC 與歐姆龍 SYSMAC，使用範例點位
+curl -X POST http://localhost:9200/api/plcs \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"melsec-01","category":"Melsec"}'
+curl -X POST http://localhost:9200/api/plcs \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"omron-01","category":"Sysmac"}'
 
 # 新增 SIMATIC S7，自訂點位
 curl -X POST http://localhost:9200/api/plcs \
-  -H "Content-Type: application/json" \
+  -H 'Content-Type: application/json' \
   -d '{"name":"s7-01","category":"S7","tags":[{"name":"Speed","address":"DB1.DBW2","dataType":"Int16","mode":"Random","min":1480,"max":1500}]}'
 
 # 新增 Mazak（不帶 tags 時使用範例點位），再觸發警報
@@ -342,7 +373,7 @@ mosquitto_sub -h <host> -p 1883 -u <帳號> -P <密碼> -t 'factory/line1/CNC-07
 
 ### PLC
 
-每台 PLC 每次發送一則 JSON，包含所有點位，Topic 為 `{Topic 前綴}/{PLC 名稱}`，例：`factory/line1/plc/plc-01`。這是本專案自訂的格式，不是特定廠牌或閘道器的格式；CNC 與 S7 類別也使用相同格式。
+每台 PLC 每次發送一則 JSON，包含所有點位，Topic 為 `{Topic 前綴}/{PLC 名稱}`，例：`factory/line1/plc/plc-01`。這是本專案自訂的格式，不是特定廠牌或閘道器的格式；所有類別都使用相同格式。
 
 ```json
 {"ts":"2026-12-22T04:30:00.1234567+00:00","running":true,"tags":[{"name":"Ready","address":"M0","value":true},{"name":"Count","address":"D100","value":128},{"name":"Temperature","value":25.37}]}

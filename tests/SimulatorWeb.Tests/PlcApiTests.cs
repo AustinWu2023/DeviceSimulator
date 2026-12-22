@@ -77,6 +77,7 @@ public class PlcApiTests : ApiTest
     [InlineData("Fanuc", "AbsoluteX", "Alarm", "True", "OT0506")]
     [InlineData("Mazak", "Xpos", "logic_cond", "FAULT", "113")]
     [InlineData("Sinumerik", "actToolEdgeCenterPos[1]", "chanAlarm", "2", "21614")]
+    [InlineData("MitsubishiCnc", "WorkX", "Alarm", "True", "S03 0052")]
     public async Task Cnc_links_cnc_data_and_survives_a_restart(string category, string position, string alarmTag, string alarmValue, string alarmCode)
     {
         var plc = await Post("/api/plcs", 201, new { name = "cnc-01", category });
@@ -97,6 +98,7 @@ public class PlcApiTests : ApiTest
         var alarm = plc.GetProperty("values").EnumerateArray().Single(v => Text(v, "name") == alarmTag);
         Assert.Equal(alarmValue, alarm.GetProperty("value").ToString());
         Assert.Equal(alarmCode, Text(plc.GetProperty("activeAlarm"), "code"));
+        Assert.Equal(["code", "number", "type", "message"], plc.GetProperty("activeAlarm").EnumerateObject().Select(p => p.Name));
     }
 
     [Fact]

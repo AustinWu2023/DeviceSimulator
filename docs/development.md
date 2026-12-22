@@ -99,8 +99,8 @@ dotnet test DeviceSimulator.sln
   - PLC 與點位的設定驗證、MQTT 訊息格式
   - 固定、遞增、隨機、切換的變化與上下限
   - RUN / STOP、停止發送、發送排程
-  - CNC 類別：FANUC 的 PMC 位址格式、Mazak 的 MTConnect 名稱與狀態文字、SINUMERIK 的狀態代號、加工循環、各加工狀態的連動訊號、選擇與更換警報、存檔與還原
-  - S7 位址格式與型別是否相符、CNC 與 PLC 分頁顯示
+  - CNC 類別：FANUC 的 PMC 位址格式、Mazak 的 MTConnect 名稱與狀態文字、SINUMERIK 的狀態代號、三菱的狀態訊號、加工循環、各加工狀態的連動訊號、選擇與更換警報、存檔與還原
+  - S7、MELSEC、SYSMAC 位址格式與型別是否相符、CNC 與 PLC 分頁顯示
   - 編輯與重啟後保留點位的值、存檔中有壞資料時只略過該台
 
 ## CI
@@ -136,7 +136,7 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 │  ├─ Options/                  # 設定類別
 │  └─ Persistence/              # 設備的 JSON 存檔
 ├─ EnergyMeterSimulator/        # 類別庫：電流環（Finder 電表）模擬，結構與 ItriCncSimulator 相同
-├─ PlcSimulator/                # 類別庫：PLC 模擬（自訂點位，含 FANUC、Mazak、SINUMERIK、SIMATIC S7），結構與 EnergyMeterSimulator 相同
+├─ PlcSimulator/                # 類別庫：PLC 模擬（自訂點位，含 FANUC、Mazak、SINUMERIK、三菱、SIMATIC S7、歐姆龍），結構與 EnergyMeterSimulator 相同
 ├─ MqttBrokerManagement/        # 類別庫：多 MQTT 連線管理、存檔、背景發送流程、Topic 與間隔規則，各模組共用
 ├─ tests/                       # 測試（每個專案各一個測試專案，共用工具在 Shared/）
 ├─ docs/                        # 文件、圖片（images/）與架構圖原始檔（diagrams/）

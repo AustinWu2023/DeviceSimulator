@@ -24,7 +24,7 @@ public sealed record PlcSettings(string Name, string TopicPrefix, Guid BrokerId,
         Name = (Name ?? "").Trim(),
         TopicPrefix = TopicPath.Normalize(TopicPrefix),
         Tags = [.. (Tags ?? []).Select(t => t.Normalized()).Select(t =>
-            Category is PlcCategory.Fanuc or PlcCategory.S7 ? t with { Address = t.Address.ToUpperInvariant() } : t)]
+            PlcTagRules.ChecksAddress(Category) ? t with { Address = t.Address.ToUpperInvariant() } : t)]
     };
 }
 

@@ -63,6 +63,9 @@ public static class StatusDisplay
         PlcCategory.Mazak => "Mazak",
         PlcCategory.Sinumerik => "SINUMERIK",
         PlcCategory.S7 => "SIMATIC S7",
+        PlcCategory.MitsubishiCnc => "三菱 M80 / M800",
+        PlcCategory.Melsec => "三菱 MELSEC",
+        PlcCategory.Sysmac => "歐姆龍 SYSMAC",
         _ => "通用"
     };
 
