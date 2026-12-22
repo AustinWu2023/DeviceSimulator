@@ -266,6 +266,13 @@
                                     <span class="@(Brokers.IsConnected(plc.Settings.BrokerId) ? "ok" : "bad")">@(Brokers.IsConnected(plc.Settings.BrokerId) ? "●" : "✕")</span>
                                     MQTT：@plc.BrokerName
                                 </div>
+                                @if (plc.CncState is { } cnc)
+                                {
+                                    <div class="card-broker">
+                                        @if (cnc is FanucState.Alarm or FanucState.EmergencyStop) { <span class="alert-icon">⚠</span> }
+                                        @plc.Settings.Category.ToText()：@cnc.ToText()
+                                    </div>
+                                }
                             </div>
                             @if (plc.PublishEnabled)
                             {

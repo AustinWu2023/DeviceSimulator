@@ -9,7 +9,9 @@ public sealed class PlcValidationException(string message) : ArgumentException(m
 /// <summary>PLC 的設定</summary>
 /// <param name="Name">名稱，同時是 Topic 最後一段，例：plc-01</param>
 /// <param name="IntervalMs">發送間隔，點位的值也是每個間隔變化一次</param>
-public sealed record PlcSettings(string Name, string TopicPrefix, Guid BrokerId, int IntervalMs, IReadOnlyList<PlcTag> Tags)
+/// <param name="Category">類別，新增後不可變更</param>
+public sealed record PlcSettings(string Name, string TopicPrefix, Guid BrokerId, int IntervalMs, IReadOnlyList<PlcTag> Tags,
+    PlcCategory Category = PlcCategory.Generic)
 {
     public string Topic => TopicPath.Join(TopicPrefix, Name);
 
@@ -18,28 +20,34 @@ public sealed record PlcSettings(string Name, string TopicPrefix, Guid BrokerId,
     {
         Name = (Name ?? "").Trim(),
         TopicPrefix = TopicPath.Normalize(TopicPrefix),
-        Tags = [.. (Tags ?? []).Select(t => t.Normalized())]
+        Tags = [.. (Tags ?? []).Select(t => t.Normalized()).Select(t =>
+            Category == PlcCategory.Fanuc ? t with { Address = t.Address.ToUpperInvariant() } : t)]
     };
 }
 
 /// <summary>
-/// PLC（充血模型）：自己負責 RUN / STOP、點位目前的值與發送排程，單一點位的規則在 <see cref="PlcTagRules"/>。
+/// PLC（充血模型）：自己負責 RUN / STOP、點位目前的值與發送排程，單一點位的規則在 <see cref="PlcTagRules"/>，
+/// FANUC 的加工循環在 <see cref="FanucCnc"/>。
 /// 不是執行緒安全的，由 <see cref="PlcManager"/> 負責加鎖。
 /// </summary>
 public sealed class Plc
 {
     public const int MaxNameLength = 100;
     public const int MaxTags = 200;
+    public const string CategoryChangedError = "PLC 類別新增後不可變更";
 
+    private readonly FanucCnc? _cnc; // 只有 FANUC 才有
     private object[] _values = []; // 與 Settings.Tags 的順序相同
     private DateTimeOffset _nextScanAt;
     private bool _publishNow = true; // 剛新增、重啟或設定改變：立即發送一次目前的值，不等下一個間隔
 
-    private Plc(Guid id, PlcSettings settings, DateTimeOffset createdAt, DateTimeOffset now)
+    private Plc(Guid id, PlcSettings settings, DateTimeOffset createdAt, DateTimeOffset now, FanucCncDefinition? cnc = null)
     {
         Id = id;
         Settings = settings;
         CreatedAt = createdAt;
+        if (settings.Category == PlcCategory.Fanuc) _cnc = FanucCnc.Restore(cnc);
+        _values = [.. settings.Tags.Select(InitialOf)];
         _nextScanAt = now.AddMilliseconds(settings.IntervalMs);
     }
 
@@ -51,6 +59,9 @@ public sealed class Plc
     public bool Running { get; private set; } = true;
 
     public bool PublishEnabled { get; private set; } = true;
+
+    /// <summary>CNC 的加工狀態，不是 FANUC 時為 null</summary>
+    public FanucState? CncState => _cnc?.State;
 
     // 最近一次發送的結果
     public PlcPayload? LastData { get; private set; }
@@ -69,28 +80,29 @@ public sealed class Plc
     {
         var s = settings.Normalized();
         EnsureValid(s);
-        return new Plc(Guid.NewGuid(), s, now, now) { _values = [.. s.Tags.Select(PlcTagRules.Initial)] };
+        return new Plc(Guid.NewGuid(), s, now, now);
     }
 
     /// <summary>從存檔還原，點位從存檔的值繼續；存檔的值不符合設定時改用起始值</summary>
     /// <exception cref="PlcValidationException">存檔內容不符合規則（例如被手動改壞）</exception>
     public static Plc Restore(PlcDefinition def, DateTimeOffset now)
     {
-        var s = new PlcSettings(def.Name, def.TopicPrefix, def.BrokerId, def.IntervalMs, def.Tags).Normalized();
+        var s = new PlcSettings(def.Name, def.TopicPrefix, def.BrokerId, def.IntervalMs, def.Tags, def.Category).Normalized();
         EnsureValid(s);
-        return new Plc(def.Id, s, def.CreatedAt, now)
+        var plc = new Plc(def.Id, s, def.CreatedAt, now, def.Cnc)
         {
             Running = def.Running,
-            PublishEnabled = def.PublishEnabled,
-            _values = [.. s.Tags.Select(t =>
-                PlcTagRules.RestoreValue(t, def.Values?.GetValueOrDefault(t.Name)) ?? PlcTagRules.Initial(t))]
+            PublishEnabled = def.PublishEnabled
         };
+        plc._values = [.. s.Tags.Select(t => plc.RestoreOrInitial(t, def.Values?.GetValueOrDefault(t.Name)))];
+        return plc;
     }
 
     public PlcDefinition ToDefinition() => new()
     {
         Id = Id,
         Name = Settings.Name,
+        Category = Settings.Category,
         TopicPrefix = Settings.TopicPrefix,
         BrokerId = Settings.BrokerId,
         IntervalMs = Settings.IntervalMs,
@@ -98,6 +110,7 @@ public sealed class Plc
         Running = Running,
         PublishEnabled = PublishEnabled,
         Values = Settings.Tags.Select((t, i) => (t.Name, Value: _values[i])).ToDictionary(x => x.Name, x => PlcTagRules.Format(x.Value)),
+        Cnc = _cnc?.ToDefinition(),
         CreatedAt = CreatedAt
     };
 
@@ -105,6 +118,7 @@ public sealed class Plc
     public static string? GetValidationError(PlcSettings settings)
     {
         var s = settings.Normalized();
+        if (!Enum.IsDefined(s.Category)) return "PLC 類別不正確";
         if (s.Name.Length == 0) return "請輸入 PLC 名稱";
         if (s.Name.Length > MaxNameLength) return $"PLC 名稱不可超過 {MaxNameLength} 個字";
         if (s.Name.IndexOfAny(['/', '+', '#']) >= 0) return "PLC 名稱不可包含 / + # 字元";
@@ -112,7 +126,7 @@ public sealed class Plc
         if (PublishInterval.GetValidationError(s.IntervalMs) is { } intervalError) return intervalError;
         if (s.Tags.Count == 0) return "請至少新增一個點位";
         if (s.Tags.Count > MaxTags) return $"點位不可超過 {MaxTags} 個";
-        if (s.Tags.Select(PlcTagRules.GetValidationError).FirstOrDefault(e => e is not null) is { } tagError) return tagError;
+        if (s.Tags.Select(t => PlcTagRules.GetValidationError(t, s.Category)).FirstOrDefault(e => e is not null) is { } tagError) return tagError;
         if (FindDuplicate(s.Tags.Select(t => t.Name), StringComparer.Ordinal) is { } name) return $"點位名稱「{name}」重複";
         if (FindDuplicate(s.Tags.Select(t => t.Address).Where(a => a.Length > 0), StringComparer.OrdinalIgnoreCase) is { } address)
             return $"點位位址「{address}」重複";
@@ -127,12 +141,13 @@ public sealed class Plc
     {
         var s = settings.Normalized();
         EnsureValid(s);
+        if (s.Category != Settings.Category) throw new PlcValidationException(CategoryChangedError);
         var old = Settings.Tags.Select((tag, i) => (tag, Value: _values[i])).ToDictionary(x => x.tag.Name);
         _values = [.. s.Tags.Select(t =>
             old.TryGetValue(t.Name, out var o)
             && (o.tag.DataType, o.tag.Mode, o.tag.InitialValue) == (t.DataType, t.Mode, t.InitialValue)
-                ? PlcTagRules.RestoreValue(t, PlcTagRules.Format(o.Value)) ?? PlcTagRules.Initial(t)
-                : PlcTagRules.Initial(t))];
+                ? RestoreOrInitial(t, PlcTagRules.Format(o.Value))
+                : InitialOf(t))];
         Settings = s;
         _nextScanAt = now.AddMilliseconds(s.IntervalMs);
         _publishNow = true;
@@ -143,6 +158,17 @@ public sealed class Plc
     {
         if (Running == running) return false;
         Running = running;
+        _publishNow = true;
+        return true;
+    }
+
+    /// <summary>切換 CNC 的加工狀態，回傳是否有改變。STOP 時也會立即反映到連動的點位</summary>
+    /// <exception cref="PlcValidationException">不是 FANUC</exception>
+    public bool SetCncState(FanucState state)
+    {
+        if (_cnc is null) throw new PlcValidationException("只有 FANUC 可以切換加工狀態");
+        if (!_cnc.SetState(state)) return false;
+        _values = [.. Settings.Tags.Select((t, i) => t.Mode == PlcTagMode.Linked ? InitialOf(t) : _values[i])];
         _publishNow = true;
         return true;
     }
@@ -168,7 +194,12 @@ public sealed class Plc
             // 對齊原本的排程避免累積延遲；落後超過一個間隔時從現在重排，不一次補發
             var next = _nextScanAt.AddMilliseconds(Settings.IntervalMs);
             _nextScanAt = next > now ? next : now.AddMilliseconds(Settings.IntervalMs);
-            if (Running) _values = [.. Settings.Tags.Select((t, i) => PlcTagRules.Next(t, _values[i]))];
+            if (Running)
+            {
+                _cnc?.Advance(Settings.IntervalMs / 1000d);
+                _values = [.. Settings.Tags.Select((t, i) =>
+                    t.Mode == PlcTagMode.Linked ? InitialOf(t) : PlcTagRules.Next(t, _values[i]))];
+            }
         }
         if (!PublishEnabled || !(scan || _publishNow)) return null;
         _publishNow = false;
@@ -182,6 +213,13 @@ public sealed class Plc
         LastError = error;
         if (error is null) LastPublishedAt = at;
     }
+
+    /// <summary>連動點位為 CNC 目前的值，其他點位為起始值</summary>
+    private object InitialOf(PlcTag tag) =>
+        tag.Mode == PlcTagMode.Linked ? _cnc!.ValueOf(tag.Signal!.Value) : PlcTagRules.Initial(tag);
+
+    private object RestoreOrInitial(PlcTag tag, string? text) =>
+        (tag.Mode == PlcTagMode.Linked ? null : PlcTagRules.RestoreValue(tag, text)) ?? InitialOf(tag);
 
     private static string? FindDuplicate(IEnumerable<string> items, StringComparer comparer) =>
         items.GroupBy(x => x, comparer).FirstOrDefault(g => g.Count() > 1)?.Key;

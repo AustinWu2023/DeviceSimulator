@@ -42,6 +42,7 @@ public class ApiContractTests : ApiTest
             "POST /api/devices/{id}/stop",
             "POST /api/mqtt-brokers",
             "POST /api/plcs",
+            "POST /api/plcs/{id}/cnc-state",
             "POST /api/plcs/{id}/disable",
             "POST /api/plcs/{id}/enable",
             "POST /api/plcs/{id}/run",
@@ -72,9 +73,9 @@ public class ApiContractTests : ApiTest
         AssertFields(loop, "id", "name", "topicPrefix", "topic", "brokerId", "brokerName", "intervalSeconds",
             "voltage", "runningCurrent", "standbyCurrent", "reversed", "state", "publishEnabled", "totalEnergy",
             "lastPublishedAt", "lastError", "lastMessage");
-        AssertFields(plc, "id", "name", "topicPrefix", "topic", "brokerId", "brokerName", "intervalSeconds",
-            "tags", "running", "publishEnabled", "values", "lastPublishedAt", "lastError", "lastMessage");
-        AssertFields(plc.GetProperty("tags")[0], "name", "address", "dataType", "mode", "initialValue", "min", "max", "step");
+        AssertFields(plc, "id", "name", "category", "topicPrefix", "topic", "brokerId", "brokerName", "intervalSeconds",
+            "tags", "running", "cncState", "publishEnabled", "values", "lastPublishedAt", "lastError", "lastMessage");
+        AssertFields(plc.GetProperty("tags")[0], "name", "address", "dataType", "mode", "initialValue", "min", "max", "step", "signal");
         AssertFields(plc.GetProperty("values")[0], "name", "address", "value");
         AssertFields(broker, "id", "name", "host", "port", "username", "hasPassword", "useTls", "allowUntrustedCertificate", "defaultTopicPrefix",
             "isSystem", "connected", "lastError", "connectedSince", "deviceCount");

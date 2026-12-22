@@ -32,6 +32,7 @@
 | `EnergyMeterPublishWorker` | `EnergyMeterSimulator/EnergyMeterPublishWorker.cs` | 繼承 `PublishWorker`，發送電流環的讀值 |
 | `Plc` | `PlcSimulator/Simulation/Plc.cs` | PLC 實體（充血模型）：RUN / STOP、點位目前的值、發送排程與設定驗證 |
 | `PlcTagRules` | `PlcSimulator/Simulation/PlcTagRules.cs` | 單一點位的規則：型別與變化方式的驗證、起始值、下一個值 |
+| `FanucCnc` | `PlcSimulator/Simulation/FanucCnc.cs` | FANUC 類別的加工循環：由加工狀態與循環時間推算主軸、進給、座標、件數與狀態訊號 |
 | `PlcManager` | `PlcSimulator/Simulation/PlcManager.cs` | 協調者：執行緒安全（lock）、存檔、同一個 MQTT 連線內 PLC Topic 不可重複 |
 | `PlcPublishWorker` | `PlcSimulator/PlcPublishWorker.cs` | 繼承 `PublishWorker`，發送 PLC 的點位 |
 | `BrokerUsage` | `MqttBrokerManagement/BrokerUsage.cs` | 加總各模組使用某個 MQTT 連線的設備數（各模組實作 `IBrokerUsage`），用來判斷連線能不能刪除 |
@@ -120,9 +121,26 @@ stateDiagram-v2
 - **變化方式**：固定、遞增（超出上下限時從另一端重新開始）、隨機（上下限之間，小數取到第 2 位）、切換（true / false 交替）。
 - 新增後的第一則訊息是起始值，下一個間隔才開始變化；切換 RUN / STOP、編輯、開啟發送時會立即多發送一次目前的值，不會讓點位多變化一次。
 - 停止發送是模擬通訊中斷：RUN 中的點位仍會繼續變化。這種設備沒有離線訊息。
-- 位址只是標示，會放進訊息但不影響行為，不限廠牌。只能透過 MQTT 讀取，不提供 PLC 通訊協定（例如 Modbus TCP），下游也無法寫入。
+- 位址只是標示，會放進訊息但不影響行為；通用類別不限廠牌，FANUC 類別會檢查 PMC 位址格式。只能透過 MQTT 讀取，不提供 PLC 通訊協定（例如 Modbus TCP），下游也無法寫入。
 - 數值以 decimal 計算，0.1 之類的小數累加不會有誤差。
 - 點位的值會存檔，重啟後從存檔的值繼續，服務停機期間不計。
+
+#### FANUC 類別
+
+新增 PLC 時選擇，之後不可變更。內建一個約 76 秒的加工循環（銑外框 → 鑽 4 孔 → 攻牙 4 孔，每段各換一把刀），「連動」的點位從中取值，所以主軸、進給、座標與狀態訊號互相一致；座標的變化量與進給速度相符。其他變化方式的點位仍各自變化，可以混用。
+
+| 加工狀態 | 座標 | 主軸 | OP / STL / SPL | AL | SA、\*ESP |
+|---|---|---|---|---|---|
+| 加工中（新增後的初始狀態） | 依循環移動 | 旋轉（換刀時停止） | 1 / 1 / 0 | 0 | 1 |
+| 進給保持 | 停在目前位置 | 旋轉（換刀時停止） | 1 / 0 / 1 | 0 | 1 |
+| 警報 | 停在目前位置 | 停止 | 1 / 0 / 0（加工中發生時） | 1 | 1 |
+| 緊急停止 | 停在目前位置 | 停止 | 0 / 0 / 0 | 0 | 0 |
+| 待機 | 回到原點 | 停止 | 0 / 0 / 0 | 0 | 1 |
+
+- 從進給保持恢復時接續原位置；從警報、緊急停止或待機重新加工時循環從頭開始，中斷的那一件不計入件數。
+- 切換加工狀態會立即發送一次。它與 RUN / STOP 是分開的：STOP 時循環停住，但切換加工狀態仍會立即反映。
+- 座標、負載、程式名稱等資料在實機是由 CNC 讀取，PMC 沒有固定位址，範例點位的位址留空。`D100`（件數）也只是範例，實機由機台廠決定。
+- 加工循環、警報號碼與訊息是自訂的範例，不是特定機型的資料；不提供 FOCAS 通訊協定。
 
 ### 發送排程
 

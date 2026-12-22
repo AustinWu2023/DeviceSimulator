@@ -32,7 +32,10 @@ public enum PlcTagMode
     Random,
 
     /// <summary>每次在 true / false 之間切換，只能用於 Bool</summary>
-    Toggle
+    Toggle,
+
+    /// <summary>連動 CNC 的資料（<see cref="FanucSignal"/>），只能用於 FANUC</summary>
+    Linked
 }
 
 /// <summary>
@@ -40,11 +43,12 @@ public enum PlcTagMode
 /// 也直接用於存檔，新增欄位時要給預設值，讓舊的存檔仍能讀取。
 /// </summary>
 /// <param name="Name">名稱，同一台 PLC 內不可重複</param>
-/// <param name="Address">位址，可留空。只是標示，不檢查廠牌格式（例：D100、DB1.DBW0）</param>
-/// <param name="InitialValue">固定值或起始值，Random 不使用。Bool 為 true / false</param>
+/// <param name="Address">位址，可留空。只是標示，不影響行為（例：D100、DB1.DBW0）；FANUC 會檢查 PMC 位址格式</param>
+/// <param name="InitialValue">固定值或起始值，Random 與 Linked 不使用。Bool 為 true / false</param>
 /// <param name="Min">下限，用於數值型別的 Increment 與 Random</param>
 /// <param name="Max">上限，用於數值型別的 Increment 與 Random</param>
 /// <param name="Step">遞增量，用於 Increment</param>
+/// <param name="Signal">連動的 CNC 資料，只用於 Linked，型別由它決定</param>
 public sealed record PlcTag(
     string Name,
     string Address = "",
@@ -53,4 +57,5 @@ public sealed record PlcTag(
     string InitialValue = "0",
     decimal Min = 0,
     decimal Max = 100,
-    decimal Step = 1);
+    decimal Step = 1,
+    FanucSignal? Signal = null);

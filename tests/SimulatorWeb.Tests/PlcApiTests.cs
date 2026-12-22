@@ -74,6 +74,34 @@ public class PlcApiTests : ApiTest
     }
 
     [Fact]
+    public async Task Fanuc_links_cnc_data_and_survives_a_restart()
+    {
+        var plc = await Post("/api/plcs", 201, new { name = "cnc-01", category = "Fanuc" });
+        var url = $"/api/plcs/{Text(plc, "id")}";
+        Assert.Equal("Machining", Text(plc, "cncState"));
+        Assert.Contains(plc.GetProperty("values").EnumerateArray(), v => Text(v, "name") == "AbsoluteX");
+
+        Assert.Equal("Alarm", Text(await Post($"{url}/cnc-state", 200, new { state = "Alarm" }), "cncState"));
+        await Post($"{url}/cnc-state", 400, new { });
+        await Post($"{url}/cnc-state", 400, new { state = "Unknown" });
+        Assert.Contains("不可變更", Text(await Send(HttpMethod.Put, url, 400, new { category = "Generic" }), "detail"));
+
+        Restart();
+
+        plc = await GetJson(url);
+        Assert.Equal(("Fanuc", "Alarm"), (Text(plc, "category"), Text(plc, "cncState")));
+        var alarm = plc.GetProperty("values").EnumerateArray().Single(v => Text(v, "name") == "Alarm");
+        Assert.True(alarm.GetProperty("value").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Only_fanuc_has_a_cnc_state()
+    {
+        Assert.Contains("只有 FANUC", Text(await Post($"/api/plcs/{await AddPlc()}/cnc-state", 400, new { state = "Alarm" }), "detail"));
+        await Post($"/api/plcs/{Guid.NewGuid()}/cnc-state", 404, new { state = "Alarm" });
+    }
+
+    [Fact]
     public async Task Unknown_or_deleted_plc_returns_404()
     {
         var url = $"/api/plcs/{await AddPlc()}";
