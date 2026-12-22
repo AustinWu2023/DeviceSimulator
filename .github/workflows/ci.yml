@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一分支或 PR 有新的 commit 時，取消還在跑的舊流程
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: 建置與測試
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: 還原套件
+        run: dotnet restore DeviceSimulator.sln
+
+      - name: 建置
+        run: dotnet build DeviceSimulator.sln -c Release --no-restore
+
+      # 測試不需要外部的 MQTT Broker
+      - name: 測試
+        run: >-
+          dotnet test DeviceSimulator.sln -c Release --no-build
+          --logger trx --results-directory TestResults
+          --collect "XPlat Code Coverage"
+
+      - name: 上傳測試結果與涵蓋率
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: TestResults
+          if-no-files-found: ignore
+          retention-days: 7
+
+  docker:
+    name: 建置 Docker 映像
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # 只確認映像能建置，不推送
+      - name: 建置映像
+        run: docker build -t mockcncserver:ci .

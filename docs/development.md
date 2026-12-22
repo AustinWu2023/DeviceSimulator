@@ -72,6 +72,13 @@ dotnet test DeviceSimulator.sln
   - 發送排程、停止發送期間仍累計用電
   - 存檔與還原、最近 5 分鐘的讀值
 
+## CI
+
+`.github/workflows/ci.yml` 會在 push 到 `main`、`dev` 以及開 PR 時執行，也可以在 GitHub 的 Actions 頁面手動執行：
+
+- 建置與測試：以 Release 建置整個方案並執行所有測試，測試結果與涵蓋率可在該次執行的 Artifacts 下載（保留 7 天）
+- 建置 Docker 映像：只確認能建置，不會推送
+
 ## 專案結構
 
 ```
