@@ -76,6 +76,7 @@ public class PlcApiTests : ApiTest
     [Theory]
     [InlineData("Fanuc", "AbsoluteX", "Alarm", "True", "OT0506")]
     [InlineData("Mazak", "Xpos", "logic_cond", "FAULT", "113")]
+    [InlineData("Sinumerik", "actToolEdgeCenterPos[1]", "chanAlarm", "2", "21614")]
     public async Task Cnc_links_cnc_data_and_survives_a_restart(string category, string position, string alarmTag, string alarmValue, string alarmCode)
     {
         var plc = await Post("/api/plcs", 201, new { name = "cnc-01", category });

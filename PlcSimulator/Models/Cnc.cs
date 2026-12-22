@@ -10,7 +10,13 @@ public enum PlcCategory
     Fanuc,
 
     /// <summary>Mazak：點位可以連動內建的 CNC 加工循環，範例點位使用 MTConnect 的名稱，不檢查位址格式</summary>
-    Mazak
+    Mazak,
+
+    /// <summary>Siemens SINUMERIK（CNC）：點位可以連動內建的 CNC 加工循環，範例點位使用 NC 變數名稱，不檢查位址格式</summary>
+    Sinumerik,
+
+    /// <summary>Siemens SIMATIC S7（PLC）：檢查 S7 位址格式，例：M0.0、DB1.DBW2</summary>
+    S7
 }
 
 /// <summary>CNC 的加工狀態</summary>
@@ -114,7 +120,16 @@ public enum CncSignal
     Condition,
 
     /// <summary>警報類別，例：SP、OT（FANUC）、A、C（Mazak）；沒有警報時為空字串</summary>
-    AlarmType
+    AlarmType,
+
+    /// <summary>程式狀態代號（SINUMERIK progStatus）：2 停止、3 執行中、5 中止</summary>
+    ProgramStatus,
+
+    /// <summary>通道狀態代號（SINUMERIK chanStatus）：0 重置、1 執行中、2 中斷</summary>
+    ChannelStatus,
+
+    /// <summary>通道警報代號（SINUMERIK chanAlarm）：0 沒有警報、2 會停止加工的警報</summary>
+    ChannelAlarm
 }
 
 /// <summary>CNC 狀態的存檔格式。新增欄位時要給預設值，讓舊的存檔仍能讀取</summary>

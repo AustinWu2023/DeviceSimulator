@@ -280,6 +280,56 @@ public class CncTests
     public void Mazak_addresses_are_not_checked() =>
         Assert.Null(Plc.GetValidationError(Settings(new PlcTag("A", "DB1.DBW0")) with { Category = PlcCategory.Mazak }));
 
+    // ---------- Siemens ----------
+
+    [Theory]
+    [InlineData(CncState.Machining, 3, 1, 0, 0)]
+    [InlineData(CncState.FeedHold, 2, 2, 0, 0)]
+    [InlineData(CncState.Alarm, 2, 2, 2, 25201)]
+    [InlineData(CncState.EmergencyStop, 2, 2, 2, 3000)]
+    [InlineData(CncState.Idle, 5, 0, 0, 0)]
+    public void Sinumerik_status_codes_follow_the_state(CncState state, int program, int channel, int channelAlarm, int alarm)
+    {
+        var plc = Plc.Create(Settings([.. PlcManager.DefaultTagsOf(PlcCategory.Sinumerik)]) with { Category = PlcCategory.Sinumerik }, T0);
+        Run(plc, 0, 10);
+        plc.SetCncState(state);
+
+        Assert.Equal([program, channel, channelAlarm, alarm],
+            new[] { "progStatus", "chanStatus", "chanAlarm", "textIndex" }.Select(n => (int)Number(plc, n)));
+        Assert.Equal(-350m, Number(plc, "actToolBasePos[1]") - Number(plc, "actToolEdgeCenterPos[1]"));
+    }
+
+    [Theory]
+    [InlineData("M0.0", PlcDataType.Bool, true)]
+    [InlineData("%i0.7", PlcDataType.Bool, true)]
+    [InlineData("DB1.DBX0.0", PlcDataType.Bool, true)]
+    [InlineData("MW20", PlcDataType.Int16, true)]
+    [InlineData("DB10.DBW2", PlcDataType.Int16, true)]
+    [InlineData("DB1.DBD4", PlcDataType.Real, true)]
+    [InlineData("MD20", PlcDataType.Int32, true)]
+    [InlineData("DB1.DBB10", PlcDataType.String, true)]
+    [InlineData("", PlcDataType.Bool, true)]
+    [InlineData("M0.8", PlcDataType.Bool, false)]
+    [InlineData("M0", PlcDataType.Bool, false)]
+    [InlineData("MW20", PlcDataType.Bool, false)]
+    [InlineData("DB1.DBW2", PlcDataType.Real, false)]
+    [InlineData("DB1.DBX0.0", PlcDataType.Int16, false)]
+    [InlineData("DB0.DBW2", PlcDataType.Int16, false)]
+    [InlineData("D100", PlcDataType.Int16, false)]
+    public void S7_addresses_must_match_the_data_type(string address, PlcDataType type, bool valid)
+    {
+        var tag = new PlcTag("A", address, type, InitialValue: type == PlcDataType.Bool ? "false" : "0");
+        Assert.Equal(valid, Plc.GetValidationError(Settings(tag) with { Category = PlcCategory.S7 }) is null);
+    }
+
+    [Fact]
+    public void S7_is_a_plc_without_a_cnc_state()
+    {
+        var plc = Plc.Create(Settings([.. PlcManager.DefaultTagsOf(PlcCategory.S7)]) with { Category = PlcCategory.S7 }, T0);
+        Assert.False(plc.Settings.IsCnc);
+        Assert.Null(plc.CncState);
+    }
+
     // ---------- 存檔 ----------
 
     [Fact]

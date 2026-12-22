@@ -86,7 +86,8 @@ public sealed class CncMachine(PlcCategory category)
         CncSignal.RunStatus or CncSignal.ProgramName or CncSignal.AlarmMessage
             or CncSignal.ControllerMode or CncSignal.EmergencyStopStatus or CncSignal.Condition
             or CncSignal.AlarmType => PlcDataType.String,
-        CncSignal.SpindleSpeed or CncSignal.AlarmNumber => PlcDataType.Int16,
+        CncSignal.SpindleSpeed or CncSignal.AlarmNumber
+            or CncSignal.ProgramStatus or CncSignal.ChannelStatus or CncSignal.ChannelAlarm => PlcDataType.Int16,
         CncSignal.ToolNumber or CncSignal.PartCount or CncSignal.CycleTime or CncSignal.OperationTime => PlcDataType.Int32,
         _ => PlcDataType.Real
     };
@@ -98,6 +99,8 @@ public sealed class CncMachine(PlcCategory category)
         var machining = State == CncState.Machining;
         var spinning = machining || State == CncState.FeedHold;
         var inCycle = spinning || (State == CncState.Alarm && _cycleSeconds > 0);
+        // 程式停在中途，尚未重置
+        var interrupted = State == CncState.FeedHold || (State is CncState.Alarm or CncState.EmergencyStop && _cycleSeconds > 0);
         return signal switch
         {
             CncSignal.AutoOperation => inCycle,
@@ -135,6 +138,9 @@ public sealed class CncMachine(PlcCategory category)
             CncSignal.EmergencyStopStatus => State == CncState.EmergencyStop ? "TRIGGERED" : "ARMED",
             CncSignal.Condition => ActiveAlarm is null ? "NORMAL" : "FAULT",
             CncSignal.AlarmType => ActiveAlarm?.Type ?? "",
+            CncSignal.ProgramStatus => machining ? 3m : interrupted ? 2m : 5m,
+            CncSignal.ChannelStatus => machining ? 1m : interrupted ? 2m : 0m,
+            CncSignal.ChannelAlarm => ActiveAlarm is null ? 0m : 2m,
             _ => throw new ArgumentOutOfRangeException(nameof(signal), signal, null)
         };
     }

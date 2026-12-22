@@ -9,7 +9,7 @@ namespace PlcSimulator.Simulation;
 public sealed record CncProfile
 {
     /// <summary>可以連動 CNC 資料的類別，用於錯誤訊息</summary>
-    public const string SupportedNames = "FANUC 與 Mazak";
+    public const string SupportedNames = "FANUC、Mazak 與 SINUMERIK";
 
     public required string ProgramName { get; init; }
 
@@ -44,6 +44,7 @@ public sealed record CncProfile
     {
         PlcCategory.Fanuc => Fanuc,
         PlcCategory.Mazak => Mazak,
+        PlcCategory.Sinumerik => Sinumerik,
         _ => null
     };
 
@@ -140,6 +141,54 @@ public sealed record CncProfile
             Linked("alarm_number", CncSignal.AlarmNumber),
             Linked("alarm_message", CncSignal.AlarmMessage),
             new("avail", "", PlcDataType.String, InitialValue: "AVAILABLE")
+        ]
+    };
+
+    /// <summary>
+    /// 點位名稱與狀態值取自原廠手冊 A5E40870419B（SINUMERIK 840D sl NC 變數，06/2019），警報取自 840D sl 警報手冊（07/2021）。
+    /// actToolEdgeCenterPos 是工件座標、actToolBasePos 是機械座標，[1]～[3] 為 X、Y、Z 軸。
+    /// 警報號碼是 textIndex；alarmNo 是開機後第幾個警報，不是號碼。alarmText 為自訂名稱。
+    /// 警報訊息中的通道、單節與軸名稱（手冊的 %1～%4）填入範例值
+    /// </summary>
+    private static readonly CncProfile Sinumerik = new()
+    {
+        ProgramName = "PART_1001.MPF",
+        Alarms =
+        [
+            new("25201", 25201, "NC", "Axis SP1 drive fault"),
+            new("10620", 10620, "NC", "Channel 1: Block N120 axis X at software limit switch +"),
+            new("21614", 21614, "NC", "Channel 1: Axis X hardware limit switch +"),
+            new("12080", 12080, "NC", "Channel 1: Block N120 syntax error in text G991")
+        ],
+        EmergencyStopAlarm = new("3000", 3000, "NC", "Emergency stop"),
+        AutoMode = "AUTO",
+        Active = "in progress",
+        FeedHold = "stopped",
+        Stopped = "stopped",
+        EmergencyStop = "stopped",
+        Ready = "aborted",
+        Tags =
+        [
+            Linked("progStatus", CncSignal.ProgramStatus),
+            Linked("actSpeed", CncSignal.SpindleSpeed),
+            Linked("driveLoad", CncSignal.SpindleLoad),
+            Linked("actFeedRateIpo", CncSignal.FeedRate),
+            Linked("actToolEdgeCenterPos[1]", CncSignal.AbsoluteX),
+            Linked("actToolEdgeCenterPos[2]", CncSignal.AbsoluteY),
+            Linked("actToolEdgeCenterPos[3]", CncSignal.AbsoluteZ),
+            Linked("actParts", CncSignal.PartCount),
+            Linked("actToolBasePos[1]", CncSignal.MachineX),
+            Linked("actToolBasePos[2]", CncSignal.MachineY),
+            Linked("actToolBasePos[3]", CncSignal.MachineZ),
+            Linked("chanStatus", CncSignal.ChannelStatus),
+            new("opMode", "", PlcDataType.Int16, InitialValue: "2"), // 0 JOG、1 MDI、2 AUTO
+            Linked("progName", CncSignal.ProgramName),
+            Linked("actTNumber", CncSignal.ToolNumber),
+            Linked("cycleTime", CncSignal.CycleTime),
+            Linked("operatingTime", CncSignal.OperationTime),
+            Linked("chanAlarm", CncSignal.ChannelAlarm),
+            Linked("textIndex", CncSignal.AlarmNumber),
+            Linked("alarmText", CncSignal.AlarmMessage)
         ]
     };
 

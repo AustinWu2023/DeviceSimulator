@@ -99,7 +99,8 @@ dotnet test DeviceSimulator.sln
   - PLC 與點位的設定驗證、MQTT 訊息格式
   - 固定、遞增、隨機、切換的變化與上下限
   - RUN / STOP、停止發送、發送排程
-  - CNC 類別：FANUC 的 PMC 位址格式、Mazak 的 MTConnect 名稱與狀態文字、加工循環、各加工狀態的連動訊號、選擇與更換警報、存檔與還原
+  - CNC 類別：FANUC 的 PMC 位址格式、Mazak 的 MTConnect 名稱與狀態文字、SINUMERIK 的狀態代號、加工循環、各加工狀態的連動訊號、選擇與更換警報、存檔與還原
+  - S7 位址格式與型別是否相符、CNC 與 PLC 分頁顯示
   - 編輯與重啟後保留點位的值、存檔中有壞資料時只略過該台
 
 ## CI
@@ -135,7 +136,7 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 │  ├─ Options/                  # 設定類別
 │  └─ Persistence/              # 設備的 JSON 存檔
 ├─ EnergyMeterSimulator/        # 類別庫：電流環（Finder 電表）模擬，結構與 ItriCncSimulator 相同
-├─ PlcSimulator/                # 類別庫：PLC 模擬（自訂點位，含 FANUC、Mazak），結構與 EnergyMeterSimulator 相同
+├─ PlcSimulator/                # 類別庫：PLC 模擬（自訂點位，含 FANUC、Mazak、SINUMERIK、SIMATIC S7），結構與 EnergyMeterSimulator 相同
 ├─ MqttBrokerManagement/        # 類別庫：多 MQTT 連線管理、存檔、背景發送流程、Topic 與間隔規則，各模組共用
 ├─ tests/                       # 測試（每個專案各一個測試專案，共用工具在 Shared/）
 ├─ docs/                        # 文件、圖片（images/）與架構圖原始檔（diagrams/）
@@ -172,7 +173,7 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 
 - **設備行為**（狀態、PartCount、發送內容）改在 `Device`，並補上對應的單元測試；`DeviceManager` 只處理鎖、存檔與跨設備規則。
 - **MQTT 連線的設定規則**改在 `Broker`；`MqttBrokerManager` 只處理鎖、存檔、實際連線與跨連線規則。
-- **新增警報種類**：FANUC、Mazak 修改 `PlcSimulator/Simulation/CncProfile.cs` 的 `Alarms`，畫面會自動列出，並更新 [api.md](api.md)；ITRI 修改 `ItriCncSimulator/Models/AlarmType.cs` 的 `All`，並更新 `DeviceContracts.cs` 的欄位說明與 [api.md](api.md)。
+- **新增警報種類**：CNC 修改 `PlcSimulator/Simulation/CncProfile.cs` 的 `Alarms`，畫面會自動列出，並更新 [api.md](api.md)；ITRI 修改 `ItriCncSimulator/Models/AlarmType.cs` 的 `All`，並更新 `DeviceContracts.cs` 的欄位說明與 [api.md](api.md)。
 - **新增 ITRI 的 MQTT 欄位**：修改 `ItriCncSimulator/Models/ITRI/Controller.cs`、`Device.BuildPayload` 與 `TopicMessageBuilder`，並更新 [api.md](api.md) 的訊息格式。
 - **新增或移除模擬模組**：步驟與要修改的檔案見 [modules.md](modules.md)。
 - **新增 API**：在 `SimulatorWeb/Endpoints/` 新增 Endpoint 並設定 `Group<DevicesGroup>()`、`Group<CurrentLoopsGroup>()`、`Group<PlcsGroup>()` 或 `Group<BrokersGroup>()`，Swagger 會自動列出。

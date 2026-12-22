@@ -146,7 +146,7 @@ public sealed class MqttBrokerManager : IAsyncDisposable
         }
     }
 
-    /// <param name="usageCount">回傳使用此連線的設備、電流環與 PLC 總數，大於 0 時不允許刪除</param>
+    /// <param name="usageCount">回傳使用此連線的設備、電流環、CNC 與 PLC 總數，大於 0 時不允許刪除</param>
     public BrokerResult Remove(Guid id, Func<Guid, int> usageCount)
     {
         if (id == DefaultBrokerId) return BrokerResult.Fail("預設連線由設定檔管理，無法刪除");
@@ -161,7 +161,7 @@ public sealed class MqttBrokerManager : IAsyncDisposable
         {
             // 在鎖外查詢使用數，避免與各模組 Manager 的鎖互相等待
             var used = usageCount(id);
-            if (used > 0) return BrokerResult.Fail($"還有 {used} 個設備、電流環或 PLC 使用此連線，請先改用其他連線或刪除");
+            if (used > 0) return BrokerResult.Fail($"還有 {used} 個設備、電流環、CNC 或 PLC 使用此連線，請先改用其他連線或刪除");
 
             lock (_gate)
             {

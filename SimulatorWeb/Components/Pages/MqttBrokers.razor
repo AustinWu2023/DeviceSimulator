@@ -53,7 +53,7 @@
             <dl class="broker-facts">
                 <div><dt>帳號</dt><dd>@(b.Username ?? "未設定")@(b.HasPassword ? "（已設定密碼）" : "")</dd></div>
                 <div><dt>預設 Topic 前綴</dt><dd><code>@(string.IsNullOrEmpty(b.DefaultTopicPrefix) ? "—" : b.DefaultTopicPrefix)</code></dd></div>
-                <div><dt>使用中（設備、電流環與 PLC）</dt><dd>@used</dd></div>
+                <div><dt>使用中（設備、電流環、CNC 與 PLC）</dt><dd>@used</dd></div>
                 <div><dt>連線時間</dt><dd>@(b.ConnectedSince is { } since ? since.ToLocalTime().ToString("MM/dd HH:mm:ss") : "—")</dd></div>
             </dl>
 
@@ -66,7 +66,7 @@
                 {
                     <button class="ghost" @onclick="() => OpenEdit(b)">編輯</button>
                     <button class="ghost danger-text" disabled="@(used > 0)"
-                            title="@(used > 0 ? $"還有 {used} 個設備、電流環或 PLC 使用此連線，請先改用其他連線" : null)"
+                            title="@(used > 0 ? $"還有 {used} 個設備、電流環、CNC 或 PLC 使用此連線，請先改用其他連線" : null)"
                             @onclick="() => _deleteTarget = b">刪除</button>
                 }
             </footer>

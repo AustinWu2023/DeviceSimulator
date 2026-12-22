@@ -50,8 +50,22 @@ public sealed class PlcManager : IBrokerUsage
         new("Temperature", "D200", PlcDataType.Real, PlcTagMode.Random, "0", 20, 30)
     ];
 
+    /// <summary>新增 SIMATIC S7 時的範例點位，位址不重疊</summary>
+    private static readonly IReadOnlyList<PlcTag> S7Tags =
+    [
+        new("Ready", "M0.0", PlcDataType.Bool, PlcTagMode.Fixed, "true"),
+        new("Heartbeat", "M0.1", PlcDataType.Bool, PlcTagMode.Toggle, "false"),
+        new("StartButton", "I0.0", PlcDataType.Bool, PlcTagMode.Fixed, "false"),
+        new("MotorOn", "Q0.0", PlcDataType.Bool, PlcTagMode.Fixed, "true"),
+        new("Count", "DB1.DBD0", PlcDataType.Int32, PlcTagMode.Increment, "0", 0, 999999, 1),
+        new("Temperature", "DB1.DBD4", PlcDataType.Real, PlcTagMode.Random, "0", 20, 30),
+        new("MotorSpeed", "DB1.DBW8", PlcDataType.Int16, PlcTagMode.Random, "0", 1480, 1500),
+        new("ProductCode", "DB1.DBB10", PlcDataType.String, PlcTagMode.Fixed, "A-01")
+    ];
+
     /// <summary>此類別的範例點位</summary>
-    public static IReadOnlyList<PlcTag> DefaultTagsOf(PlcCategory category) => CncProfile.Of(category)?.Tags ?? DefaultTags;
+    public static IReadOnlyList<PlcTag> DefaultTagsOf(PlcCategory category) =>
+        category == PlcCategory.S7 ? S7Tags : CncProfile.Of(category)?.Tags ?? DefaultTags;
 
     private readonly object _gate = new();
     private readonly List<Plc> _plcs = [];

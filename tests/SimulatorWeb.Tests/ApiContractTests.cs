@@ -87,9 +87,11 @@ public class ApiContractTests : ApiTest
     [InlineData("/")]
     [InlineData("/?tab=power-analyzers")]
     [InlineData("/?tab=current-loops")] // 舊網址，大螢幕可能還在用
+    [InlineData("/?tab=cncs")]
     [InlineData("/?tab=plcs")]
     [InlineData("/itri-devices")]
     [InlineData("/power-analyzers")]
+    [InlineData("/cncs")]
     [InlineData("/plcs")]
     [InlineData("/mqtt-brokers")]
     public async Task Pages_open(string url)
@@ -102,6 +104,22 @@ public class ApiContractTests : ApiTest
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("DeviceSimulator", await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData("/cncs", "machine-a", "line-b")]
+    [InlineData("/plcs", "line-b", "machine-a")]
+    [InlineData("/?tab=cncs", "machine-a", "line-b")]
+    [InlineData("/?tab=plcs", "line-b", "machine-a")]
+    public async Task Cncs_and_plcs_are_listed_separately(string url, string shown, string hidden)
+    {
+        await Post("/api/plcs", 201, new { name = "machine-a", category = "Sinumerik" });
+        await Post("/api/plcs", 201, new { name = "line-b", category = "S7" });
+
+        var html = await Http.GetStringAsync(url);
+
+        Assert.Contains(shown, html);
+        Assert.DoesNotContain(hidden, html);
     }
 
     [Fact]

@@ -6,11 +6,11 @@
 
 | | ITRI 設備 | 電流環 | PLC |
 |---|---|---|---|
-| 模擬對象 | 工研院 CNC 模組 | Finder 電表 | 自訂點位的 PLC，不限廠牌；另有 FANUC、Mazak 類別 |
+| 模擬對象 | 工研院 CNC 模組 | Finder 電表 | 自訂點位的 PLC，不限廠牌；另有 SIMATIC S7，以及 CNC 類別 FANUC、Mazak、SINUMERIK |
 | 專案資料夾 | `ItriCncSimulator/` | `EnergyMeterSimulator/` | `PlcSimulator/` |
 | 註冊方法 | `AddItriCncSimulator()` | `AddEnergyMeterSimulator()` | `AddPlcSimulator()` |
 | 業務規則 | `Simulation/Device.cs` | `Simulation/EnergyMeter.cs`、`Simulation/MachineLoad.cs` | `Simulation/Plc.cs`、`Simulation/PlcTagRules.cs`、`Simulation/CncMachine.cs`、`Simulation/CncProfile.cs` |
-| 管理頁 | `/itri-devices`（`ItriDevices.razor`） | `/power-analyzers`（`EnergyMeters.razor`，舊網址 `/current-loops` 會轉址） | `/plcs`（`Plcs.razor`） |
+| 管理頁 | `/itri-devices`（`ItriDevices.razor`） | `/power-analyzers`（`EnergyMeters.razor`，舊網址 `/current-loops` 會轉址） | `/plcs`（`Plcs.razor`）、`/cncs`（`Cncs.razor`），共用 `Shared/PlcListView.razor` |
 | API | `/api/devices` | `/api/power-analyzers`（舊網址 `/api/current-loops` 由 `Program.cs` 改寫過來） | `/api/plcs` |
 | MQTT 訊息 | 每次 11 個 Topic | 每次一則 JSON | 每次一則 JSON |
 | 存檔 | `data/devices/` | `data/current-loops.json` | `data/plcs.json` |
@@ -26,14 +26,15 @@
 
 | 想做的事 | 改哪裡 |
 |---|---|
-| 多一台設備、電流環或 PLC，或調整 PLC 的點位 | **不用改程式**，在網頁上新增 |
+| 多一台設備、電流環、CNC 或 PLC，或調整 PLC 的點位 | **不用改程式**，在網頁上新增 |
 | 暫時不要某台設備的資料 | **不用改程式**，在網頁上關閉「發送」 |
 | 新增或修改 ITRI 的警報種類 | `ItriCncSimulator/Models/AlarmType.cs` 的 `All`，畫面會自動列出；另外更新 `DeviceContracts.cs` 的欄位說明與 [api.md](api.md) |
 | 新增 ITRI 的 MQTT 欄位 | `Models/ITRI/Controller.cs`、`Device.BuildPayload`、`TopicMessageBuilder` |
 | 調整電流環的加工循環、功率因數、電壓 | `EnergyMeterSimulator/Simulation/MachineLoad.cs` |
 | 新增電流環的 MQTT 欄位 | `Models/FinderPayload.cs`、`EnergyMeter.TakeDueMessage` |
+| 調整 S7 的位址格式或範例點位 | `PlcSimulator/Simulation/PlcTagRules.cs`（位址格式）、`PlcManager.cs` 的 `S7Tags`（範例點位） |
 | 新增 PLC 點位的型別或變化方式 | `Models/PlcTag.cs`、`Simulation/PlcTagRules.cs`，以及 `StatusDisplay.cs` 的文字 |
-| 新增 CNC 廠牌，或調整 FANUC、Mazak 的狀態文字、警報、範例點位 | `PlcSimulator/Simulation/CncProfile.cs`、`Models/Cnc.cs` 的 `PlcCategory`，以及 `StatusDisplay.cs`、`Plcs.razor` 的文字 |
+| 新增 CNC 廠牌，或調整現有廠牌的狀態文字、警報、範例點位 | `PlcSimulator/Simulation/CncProfile.cs`、`Models/Cnc.cs` 的 `PlcCategory`，以及 `StatusDisplay.cs`、`PlcListView.razor` 的文字 |
 | 調整 CNC 的加工循環，或新增可連動的資料 | `PlcSimulator/Simulation/CncMachine.cs`、`Models/Cnc.cs` 的 `CncSignal`，以及 `StatusDisplay.cs` 的文字與 [api.md](api.md) |
 | 新增一種設備（例如磅秤、沖壓機） | [新增模組](#新增模組) |
 | 不再需要某一種設備 | [移除模組](#移除模組) |
@@ -89,7 +90,7 @@ Aspire（`DeviceSimulator.AppHost`）啟動的是整個 `SimulatorWeb`，新增�
 | `Endpoints/StatusEndpoint.cs` | 設備總數 |
 | `Components/Shared/StatusDisplay.cs` | 狀態的文字與圖示 |
 | `wwwroot/app.css` | 需要時才加樣式 |
-| MQTT 連線使用中的提示 | 文字寫的是「設備、電流環或 PLC」，要加上新的種類：`Components/Pages/MqttBrokers.razor`、`Endpoints/Brokers/BrokerEndpoints.cs`，以及 `MqttBrokerManagement/MqttBrokerManager.cs`（`BrokerTests.cs`、`BrokerApiTests.cs` 會檢查這段文字） |
+| MQTT 連線使用中的提示 | 文字寫的是「設備、電流環、CNC 或 PLC」，要加上新的種類：`Components/Pages/MqttBrokers.razor`、`Endpoints/Brokers/BrokerEndpoints.cs`，以及 `MqttBrokerManagement/MqttBrokerManager.cs`（`BrokerTests.cs`、`BrokerApiTests.cs` 會檢查這段文字） |
 
 ### 4. 測試與文件
 
@@ -114,7 +115,7 @@ Aspire（`DeviceSimulator.AppHost`）啟動的是整個 `SimulatorWeb`，新增�
    ```
 
 2. 依下面的清單修改 `SimulatorWeb/` 與 `Dockerfile`。
-3. MQTT 連線使用中的提示寫的是「設備、電流環或 PLC」，一併修改（檔案見[接上網站](#3-接上網站simulatorweb)）。
+3. MQTT 連線使用中的提示寫的是「設備、電流環、CNC 或 PLC」，一併修改（檔案見[接上網站](#3-接上網站simulatorweb)）。
 4. 建置。漏改的程式碼會出現編譯錯誤，照著錯誤訊息補完即可。
 5. 更新[文件清單](#要一起更新的文件)。
 
@@ -144,9 +145,9 @@ Aspire（`DeviceSimulator.AppHost`）啟動的是整個 `SimulatorWeb`，新增�
 | `Dockerfile` | `PlcSimulator` 的 `COPY` |
 | `SimulatorWeb/Program.cs` | `using PlcSimulator`、`AddPlcSimulator()`、Swagger 說明文字 |
 | `Components/_Imports.razor` | 三行 `PlcSimulator.*` |
-| `Components/Layout/MainLayout.razor` | 「PLC」選單 |
-| `Components/Pages/Plcs.razor` | 整個檔案 |
-| `Components/Pages/Dashboard.razor` | `PlcManager` 注入、頁籤、`ShowPlcs` 的區塊、`_plc` 開頭的欄位 |
+| `Components/Layout/MainLayout.razor` | 「PLC」與「CNC」選單 |
+| `Components/Pages/Plcs.razor`、`Components/Pages/Cncs.razor`、`Components/Shared/PlcListView.razor` | 整個檔案 |
+| `Components/Pages/Dashboard.razor` | `PlcManager` 注入、頁籤、`ShowPlcs`、`ShowCncs` 的區塊、`_plc` 開頭的欄位與 `_cncs` |
 | `Components/Shared/StatusDisplay.cs` | `Plc` 開頭的方法，以及 `PlcTagMode`、`PlcCategory`、`CncState`、`CncSignal` 的方法 |
 | `Endpoints/Plcs/` | 整個資料夾 |
 | `Endpoints/StatusEndpoint.cs` | `PlcManager` 與 `PlcCount` |

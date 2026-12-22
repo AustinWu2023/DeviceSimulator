@@ -83,7 +83,7 @@ public sealed class BrokerIdRequest
 /// <param name="Connected">目前是否已連線</param>
 /// <param name="LastError">最近一次的連線錯誤</param>
 /// <param name="ConnectedSince">本次連線成功的時間</param>
-/// <param name="DeviceCount">使用此連線的 ITRI 設備、電流環與 PLC 總數</param>
+/// <param name="DeviceCount">使用此連線的 ITRI 設備、電流環、CNC 與 PLC 總數</param>
 public sealed record BrokerResponse(
     Guid Id,
     string Name,
@@ -231,7 +231,7 @@ public sealed class DeleteBrokerEndpoint(MqttBrokerManager brokers, BrokerUsage 
         Summary(s =>
         {
             s.Summary = "刪除 MQTT 連線";
-            s.Description = "還有 ITRI 設備、電流環或 PLC 使用此連線時無法刪除（回傳 400）。預設連線無法刪除。";
+            s.Description = "還有 ITRI 設備、電流環、CNC 或 PLC 使用此連線時無法刪除（回傳 400）。預設連線無法刪除。";
         });
     }
 

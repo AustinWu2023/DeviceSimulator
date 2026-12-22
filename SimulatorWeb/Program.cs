@@ -38,7 +38,7 @@ builder.Services.AddFastEndpoints()
         {
             s.Title = "DeviceSimulator API";
             s.Version = "v1";
-            s.Description = "ITRI 設備、電流環與 PLC 的模擬控制，與 Web UI 共用同一份資料。";
+            s.Description = "ITRI 設備、電流環、CNC 與 PLC 的模擬控制，與 Web UI 共用同一份資料。";
         };
     });
 

@@ -15,13 +15,16 @@ public sealed record PlcSettings(string Name, string TopicPrefix, Guid BrokerId,
 {
     public string Topic => TopicPath.Join(TopicPrefix, Name);
 
+    /// <summary>是否為 CNC 類別，畫面依此分成 CNC 與 PLC 頁籤</summary>
+    public bool IsCnc => CncProfile.Of(Category) is not null;
+
     /// <summary>名稱去除前後空白，前綴去除前後空白與斜線，點位各自正規化</summary>
     public PlcSettings Normalized() => this with
     {
         Name = (Name ?? "").Trim(),
         TopicPrefix = TopicPath.Normalize(TopicPrefix),
         Tags = [.. (Tags ?? []).Select(t => t.Normalized()).Select(t =>
-            Category == PlcCategory.Fanuc ? t with { Address = t.Address.ToUpperInvariant() } : t)]
+            Category is PlcCategory.Fanuc or PlcCategory.S7 ? t with { Address = t.Address.ToUpperInvariant() } : t)]
     };
 }
 
