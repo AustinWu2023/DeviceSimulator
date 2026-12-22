@@ -72,6 +72,8 @@ dotnet add SimulatorWeb/SimulatorWeb.csproj reference ScaleSimulator/ScaleSimula
 COPY ./ScaleSimulator/ScaleSimulator.csproj ./ScaleSimulator/
 ```
 
+Aspire（`DeviceSimulator.AppHost`）啟動的是整個 `SimulatorWeb`，新增或移除模組都不用修改。
+
 ### 3. 接上網站（`SimulatorWeb/`）
 
 | 檔案 | 要加什麼 |
@@ -177,7 +179,7 @@ dotnet test DeviceSimulator.sln
 docker build -t mockcncserver:dev .
 ```
 
-兩個都成功後，**用本機的 MQTT Broker**（見 [development.md](development.md#執行)）啟動並確認：
+兩個都成功後，**用本機的 MQTT Broker**（見 [development.md](development.md#使用-aspire-執行建議)）啟動並確認：
 
 - 選單與戰情看板的頁籤正確，每個頁面都能開啟。
 - `/swagger` 的 API 清單正確，`/api/status` 有回應。

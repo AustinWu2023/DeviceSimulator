@@ -2,18 +2,12 @@
 
 ## 環境需求
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
-- 使用 Aspire 時需要 Docker；不使用時需要一個可連線的 MQTT Broker（本機測試建議自己起一個，避免把測試資料送到共用的 dev Broker）
-
-```bash
-# 本機起一個 MQTT Broker（允許匿名連線）
-docker run -d --name mosquitto -p 1883:1883 eclipse-mosquitto:2 \
-  sh -c 'printf "listener 1883\nallow_anonymous true\n" > /tmp/m.conf && mosquitto -c /tmp/m.conf'
-```
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)。裝了多個版本時，先用 `dotnet --version` 確認是 10.x
+- 使用 Aspire 時需要 Docker；不使用時需要一個可連線的 MQTT Broker
 
 ## 使用 Aspire 執行（建議）
 
-需要 .NET 10 SDK 與執行中的 Docker，在專案根目錄執行：
+先啟動 Docker，再於專案根目錄執行：
 
 ```bash
 dotnet run --project DeviceSimulator.AppHost
@@ -26,12 +20,22 @@ dotnet run --project DeviceSimulator.AppHost
 | SimulatorWeb | `http://localhost:9201` |
 | MQTT Broker | `localhost:1884`（允許匿名連線） |
 
-- 訂閱訊息：`mosquitto_sub -h localhost -p 1884 -t '#' -v`
-- 預設 MQTT 連線固定指向這個 Broker，不受 `MQTT__*` 環境變數影響。
+- 訂閱訊息（不需安裝 mosquitto）：`docker exec $(docker ps -qf 'name=^mqtt-[a-z]{8}$') mosquitto_sub -t '#' -v`
+- 預設 MQTT 連線固定指向這個 Broker：主機、port、帳號、密碼與 TLS 由 AppHost 指定，不受環境變數影響；其他設定（例如 `MQTT__BASETOPICPREFIX`）照常生效。
 - 設備存檔與直接執行時相同，都在 `SimulatorWeb/data/`。**在網頁上自行新增的 MQTT 連線也會照常連線與發送**，不會改成本機 Broker。
+- 不要和直接執行同時使用：兩者共用同一份存檔，會互相覆蓋（見[限制](architecture.md#限制)）。
+- 啟動的服務、port 與 Broker 設定在 `DeviceSimulator.AppHost/`（`AppHost.cs`、`mosquitto.conf`）。
 - Aspire 只用於本機開發，部署仍使用 Docker Compose（見 [deploy.md](deploy.md)）。
 
 ## 直接執行（不使用 Aspire）
+
+本機測試建議自己起一個 Broker，避免把測試資料送到共用的 dev Broker：
+
+```bash
+# 本機起一個 MQTT Broker（允許匿名連線）
+docker run -d --name mosquitto -p 1883:1883 eclipse-mosquitto:2 \
+  sh -c 'printf "listener 1883\nallow_anonymous true\n" > /tmp/m.conf && mosquitto -c /tmp/m.conf'
+```
 
 ```bash
 cd SimulatorWeb
@@ -172,4 +176,5 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 - **新增或移除模擬模組**：步驟與要修改的檔案見 [modules.md](modules.md)。
 - **新增 API**：在 `SimulatorWeb/Endpoints/` 新增 Endpoint 並設定 `Group<DevicesGroup>()`、`Group<CurrentLoopsGroup>()`、`Group<PlcsGroup>()` 或 `Group<BrokersGroup>()`，Swagger 會自動列出。
 - **存檔格式**：`DeviceDefinition`、`EnergyMeterDefinition`、`PlcDefinition`、`PlcTag` 新增欄位時要給預設值，讓舊的存檔仍能讀取。
+- **YamlDotNet** 固定為 18.1.2：`FastEndpoints.Swagger` 與 Aspire 間接使用的版本有弱點（[GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h)）。`SimulatorWeb.csproj` 與 `DeviceSimulator.AppHost.csproj` 各有一行，上游改用 18.1.2 以上後即可移除。用 `dotnet list DeviceSimulator.sln package --vulnerable --include-transitive` 檢查。
 - MQTTnet 維持 4.x：5.x 有破壞性變更，升級需另外調整 `MqttBrokerConnection`。
