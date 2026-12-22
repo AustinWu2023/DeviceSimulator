@@ -14,6 +14,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\DeviceSimulator.ServiceDefaults\DeviceSimulator.ServiceDefaults.csproj" />
     <ProjectReference Include="..\EnergyMeterSimulator\EnergyMeterSimulator.csproj" />
     <ProjectReference Include="..\ItriCncSimulator\ItriCncSimulator.csproj" />
     <ProjectReference Include="..\MqttBrokerManagement\MqttBrokerManagement.csproj" />

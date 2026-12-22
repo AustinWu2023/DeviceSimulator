@@ -11,6 +11,9 @@ using PlcSimulator;
 // WebApplication 預設會依序載入 appsettings.json、appsettings.{環境}.json、環境變數（環境變數優先）
 var builder = WebApplication.CreateBuilder(args);
 
+// OpenTelemetry 與健康檢查（Aspire 儀表板使用）
+builder.AddServiceDefaults();
+
 // 共用的 MQTT 連線管理
 builder.Services.AddMqttBrokerManagement(builder.Configuration);
 
@@ -60,6 +63,9 @@ app.UseFastEndpoints(c =>
         c.Errors.UseProblemDetails();
     })
     .UseSwaggerGen();
+
+// 健康檢查：/health、/alive（只在 Development）
+app.MapDefaultEndpoints();
 
 // 戰情看板已改為首頁，保留舊網址給既有書籤使用
 app.MapGet("/dashboard", () => Results.Redirect("/")).ExcludeFromDescription();

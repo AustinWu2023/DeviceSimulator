@@ -3,7 +3,7 @@
 ## 環境需求
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
-- 一個可連線的 MQTT Broker（本機測試建議自己起一個，避免把測試資料送到共用的 dev Broker）
+- 使用 Aspire 時需要 Docker；不使用時需要一個可連線的 MQTT Broker（本機測試建議自己起一個，避免把測試資料送到共用的 dev Broker）
 
 ```bash
 # 本機起一個 MQTT Broker（允許匿名連線）
@@ -11,7 +11,27 @@ docker run -d --name mosquitto -p 1883:1883 eclipse-mosquitto:2 \
   sh -c 'printf "listener 1883\nallow_anonymous true\n" > /tmp/m.conf && mosquitto -c /tmp/m.conf'
 ```
 
-## 執行
+## 使用 Aspire 執行（建議）
+
+需要 .NET 10 SDK 與執行中的 Docker，在專案根目錄執行：
+
+```bash
+dotnet run --project DeviceSimulator.AppHost
+```
+
+會一次啟動專用的 MQTT Broker 與 SimulatorWeb，不需要自己起 Broker。console 會顯示 Aspire 儀表板的登入網址，可以看各服務的狀態、日誌、指標與追蹤。按 `Ctrl+C` 全部停止。
+
+| 項目 | 位置 |
+|---|---|
+| SimulatorWeb | `http://localhost:9201` |
+| MQTT Broker | `localhost:1884`（允許匿名連線） |
+
+- 訂閱訊息：`mosquitto_sub -h localhost -p 1884 -t '#' -v`
+- 預設 MQTT 連線固定指向這個 Broker，不受 `MQTT__*` 環境變數影響。
+- 設備存檔與直接執行時相同，都在 `SimulatorWeb/data/`。**在網頁上自行新增的 MQTT 連線也會照常連線與發送**，不會改成本機 Broker。
+- Aspire 只用於本機開發，部署仍使用 Docker Compose（見 [deploy.md](deploy.md)）。
+
+## 直接執行（不使用 Aspire）
 
 ```bash
 cd SimulatorWeb
@@ -99,6 +119,8 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 │  ├─ Components/               # Blazor Web UI（Pages、Layout、Shared）
 │  ├─ Endpoints/                # FastEndpoints REST API
 │  └─ wwwroot/                  # CSS、JS
+├─ DeviceSimulator.AppHost/     # Aspire：本機開發時一次啟動 MQTT Broker 與 SimulatorWeb
+├─ DeviceSimulator.ServiceDefaults/  # OpenTelemetry 與健康檢查的共用設定
 ├─ ItriCncSimulator/            # 類別庫：工研院 CNC 模擬
 │  ├─ ServiceCollectionExtensions.cs  # AddItriCncSimulator()
 │  ├─ ItriPublishWorker.cs      # 背景發送（共用流程在 MqttBrokerManagement/PublishWorker.cs）

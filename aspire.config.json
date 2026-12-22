@@ -1,0 +1,5 @@
+{
+  "appHost": {
+    "path": "DeviceSimulator.AppHost/DeviceSimulator.AppHost.csproj"
+  }
+}
