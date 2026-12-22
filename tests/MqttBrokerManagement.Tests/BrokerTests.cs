@@ -122,7 +122,7 @@ public class BrokerTests
 
         Assert.NotNull(manager.Update(MqttBrokerManager.DefaultBrokerId, Valid).Error);
         Assert.NotNull(manager.Remove(MqttBrokerManager.DefaultBrokerId, _ => 0).Error);
-        Assert.Contains("還有 2 個設備或電流環", manager.Remove(id, _ => 2).Error);
+        Assert.Contains("還有 2 個設備、電流環或 PLC", manager.Remove(id, _ => 2).Error);
         Assert.Null(manager.Remove(id, _ => 0).Error);
         Assert.Empty(store.Saved);
     }

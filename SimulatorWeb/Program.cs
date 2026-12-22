@@ -6,6 +6,7 @@ using FastEndpoints.Swagger;
 using ItriCncSimulator;
 using SimulatorWeb.Components;
 using MqttBrokerManagement;
+using PlcSimulator;
 
 // WebApplication 預設會依序載入 appsettings.json、appsettings.{環境}.json、環境變數（環境變數優先）
 var builder = WebApplication.CreateBuilder(args);
@@ -16,6 +17,7 @@ builder.Services.AddMqttBrokerManagement(builder.Configuration);
 // 模擬模組：新增模組時在這裡註冊
 builder.Services.AddItriCncSimulator(builder.Configuration);
 builder.Services.AddEnergyMeterSimulator(builder.Configuration);
+builder.Services.AddPlcSimulator(builder.Configuration);
 
 // Web UI（Blazor Server）
 builder.Services.AddRazorComponents()
@@ -33,7 +35,7 @@ builder.Services.AddFastEndpoints()
         {
             s.Title = "DeviceSimulator API";
             s.Version = "v1";
-            s.Description = "ITRI 設備與電流環的模擬控制，與 Web UI 共用同一份資料。";
+            s.Description = "ITRI 設備、電流環與 PLC 的模擬控制，與 Web UI 共用同一份資料。";
         };
     });
 

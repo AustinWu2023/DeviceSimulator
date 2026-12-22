@@ -1,5 +1,6 @@
 using EnergyMeterSimulator.Models;
 using ItriCncSimulator.Models;
+using PlcSimulator.Models;
 
 namespace SimulatorWeb.Components.Shared;
 
@@ -39,5 +40,19 @@ public static class StatusDisplay
         LoadState.Running => "▶",
         LoadState.Standby => "■",
         _ => "○"
+    };
+
+    public static string PlcText(bool running) => running ? "RUN" : "STOP";
+
+    public static string PlcIcon(bool running) => running ? "▶" : "■";
+
+    public static string PlcCssClass(bool running) => running ? "running" : "idle";
+
+    public static string ToText(this PlcTagMode mode) => mode switch
+    {
+        PlcTagMode.Increment => "遞增",
+        PlcTagMode.Random => "隨機",
+        PlcTagMode.Toggle => "切換",
+        _ => "固定"
     };
 }

@@ -26,7 +26,7 @@ ls Makefile Dockerfile docker-compose.yml
 | dev | `http://<host>:9200` | `mockcnc-dev` | `docker-compose.yml` + `docker-compose.dev.yml` |
 
 - Container 內部 port 為 8080，以非 root 使用者（uid 10001）執行，時區為 `Asia/Taipei`。
-- 設備、電流環與 MQTT 連線設定存在 volume `mockcnc-data`（掛在 `/app/data`），重建 Container 後仍會保留。**刪除這個 volume 會清空所有設備、電流環與自行新增的 MQTT 連線。**
+- 設備、電流環、PLC 與 MQTT 連線設定存在 volume `mockcnc-data`（掛在 `/app/data`），重建 Container 後仍會保留。**刪除這個 volume 會清空所有設備、電流環、PLC 與自行新增的 MQTT 連線。**
 - 映像、容器、compose 專案與 volume 刻意沿用改名前的 `mockcnc` 名稱，避免已部署環境換到新的空 volume，請勿自行更改。
 - 本機的 `SimulatorWeb/data/` 已由 `.dockerignore` 排除，不會包進映像；若修改存檔路徑，請一併更新 `.dockerignore`。
 
@@ -52,9 +52,11 @@ flowchart LR
 | `MQTT:BaseTopicPrefix` | `MQTT__BASETOPICPREFIX` | | 新增設備選擇預設連線時帶入的 Topic 前綴 |
 | `Worker:IntervalMs` | `WORKER__INTERVALMS` | `1000` | 新增設備時預設的發送間隔（毫秒），每台設備可個別調整 |
 | `CurrentLoop:IntervalMs` | `CURRENTLOOP__INTERVALMS` | `3000` | 新增電流環時預設的發送間隔（毫秒） |
+| `Plc:IntervalMs` | `PLC__INTERVALMS` | `1000` | 新增 PLC 時預設的發送間隔（毫秒） |
 | `Storage:DevicesDirectory` | `STORAGE__DEVICESDIRECTORY` | `data/devices` | 設備存檔資料夾（相對於 `/app`），每個 MQTT 連線一個子資料夾、每台設備一個檔 |
 | `Storage:DevicesFile` | `STORAGE__DEVICESFILE` | `data/devices.json` | 舊版設備存檔，存在時於啟動時自動轉成新格式 |
 | `Storage:CurrentLoopsFile` | `STORAGE__CURRENTLOOPSFILE` | `data/current-loops.json` | 電流環存檔路徑 |
+| `Storage:PlcsFile` | `STORAGE__PLCSFILE` | `data/plcs.json` | PLC 存檔路徑 |
 | `Storage:BrokersFile` | `STORAGE__BROKERSFILE` | `data/brokers.json` | MQTT 連線存檔路徑 |
 
 - 設定檔中的 MQTT 是**預設連線**，畫面與 API 都無法修改或刪除，要改請改設定後重啟。
@@ -69,7 +71,8 @@ flowchart LR
 - **切換 MQTT 連線**：編輯設備改選連線；若 Topic 前綴還是原連線的預設值，會自動換成新連線的預設前綴。
 - **查看實際發送內容**：設備列「最近發送」旁的「訊息 ▾」可展開最近一次發送的 11 則訊息；或用 `GET /api/devices/{id}` 的 `lastMessages`。
 - **電流環**：在電流環頁新增後以待機狀態開始發送，再切換運轉 / 待機 / 停機。要取代或接續下游已有資料的電表時，「起始累計用電量」填它最後的讀值，否則下游會算出異常的用電。
-- **大螢幕展示**：戰情看板以頁籤分開 ITRI 與電流環，網址分別為 `/?tab=itri`（只開 `/` 也是 ITRI）與 `/?tab=power-analyzers`（舊網址 `/?tab=current-loops` 仍可使用），兩台螢幕可各開一頁。右上角「全螢幕」，「色調」可切換深海藍、石板灰、淺色、純黑。
+- **PLC**：在 PLC 頁新增，表單已帶入範例點位，可自行增減。每個發送間隔點位變化一次；要模擬特定的訊號（例如警報），編輯該點位的固定值即可，儲存後立即發送。按 STOP 時數值停住但仍持續發送。
+- **大螢幕展示**：戰情看板以頁籤分開 ITRI、電流環與 PLC，網址分別為 `/?tab=itri`（只開 `/` 也是 ITRI）與 `/?tab=power-analyzers`（舊網址 `/?tab=current-loops` 仍可使用）、`/?tab=plcs`，不同螢幕可各開一頁。右上角「全螢幕」，「色調」可切換深海藍、石板灰、淺色、純黑。
 
 ## 故障處理
 
@@ -82,9 +85,9 @@ flowchart LR
 | 按「開始」沒有反應（按鈕是灰的） | 設備已停止發送，請先開啟「發送」開關 |
 | 「⚠ 警報」按鈕是灰的 | 設備已停止發送，請先開啟「發送」開關 |
 | 戰情看板的電流曲線是空白或只有一小段 | 讀值只保留在記憶體，服務剛重啟或剛新增時會重新累積，約 5 分鐘後畫滿；停止發送或發送失敗的期間會留空 |
-| 無法刪除 MQTT 連線 | 仍有 ITRI 設備或電流環使用該連線，先改到其他連線或刪除 |
+| 無法刪除 MQTT 連線 | 仍有 ITRI 設備、電流環或 PLC 使用該連線，先改到其他連線或刪除 |
 | 重建 Container 後設備不見了 | 沒有掛載 volume，或 volume 被刪除。請使用 Makefile / compose 啟動（已設定 `mockcnc-data`） |
-| 日誌出現「設定檔格式錯誤，已備份為 …corrupt-…」 | 設備檔、`current-loops.json` 或 `brokers.json` 內容損毀，服務已備份原檔；設備檔只略過該設備，另外兩個則以空白清單啟動。可從備份檔手動修復後放回原路徑再重啟 |
+| 日誌出現「設定檔格式錯誤，已備份為 …corrupt-…」 | 設備檔、`current-loops.json`、`plcs.json` 或 `brokers.json` 內容損毀，服務已備份原檔；設備檔只略過該設備，其他檔案則以空白清單啟動。可從備份檔手動修復後放回原路徑再重啟 |
 | 畫面底部出現「發生錯誤，請重新整理頁面。」或畫面停止更新 | Blazor 與伺服器的連線中斷（例如服務重啟），重新整理頁面即可 |
 
 查看日誌：

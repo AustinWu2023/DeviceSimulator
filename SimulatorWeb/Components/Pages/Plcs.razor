@@ -1,0 +1,409 @@
+@page "/plcs"
+@inherits LivePageBase
+@inject PlcManager Manager
+@inject MqttBrokerManager Brokers
+@inject IOptions<PlcOptions> Options
+@inject ToastService Toasts
+
+<PageTitle>PLC - DeviceSimulator</PageTitle>
+
+<div class="container">
+
+<header class="page-header">
+    <div>
+        <h1>PLC</h1>
+        <p class="muted">自訂點位與數值的變化方式，依設定的間隔把所有點位以一則 JSON 發送到 MQTT。</p>
+    </div>
+    <div class="header-actions">
+        <MqttSummary Brokers="_brokers" />
+        <button class="primary" @onclick="OpenAdd">＋ 新增 PLC</button>
+    </div>
+</header>
+
+<section class="card">
+    @if (_plcs.Count == 0)
+    {
+        <div class="empty-state">
+            <div class="empty-icon" aria-hidden="true">▦</div>
+            <h3>還沒有 PLC</h3>
+            <p class="muted">新增後會以 RUN 狀態開始發送，表單已帶入幾個範例點位，可直接修改。</p>
+            <button class="primary" @onclick="OpenAdd">＋ 新增第一台 PLC</button>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+        <table class="devices responsive plcs">
+            <thead>
+                <tr>
+                    <th>PLC</th>
+                    <th>MQTT 連線</th>
+                    <th>發送</th>
+                    <th>狀態</th>
+                    <th class="num">間隔</th>
+                    <th>點位</th>
+                    <th>最近發送</th>
+                    <th class="col-actions">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var p in _plcs)
+                {
+                    var expanded = _expanded.Contains(p.Id);
+                    <tr class="@(p.Id == HighlightId ? "highlight" : null) @(p.PublishEnabled ? null : "off")" @key="p.Id">
+                        <td data-label="設備">
+                            <div class="name">@p.Settings.Name</div>
+                            <code class="topic">@p.Settings.Topic</code>
+                        </td>
+                        <td data-label="MQTT 連線">
+                            <span class="broker-name">
+                                @if (Brokers.IsConnected(p.Settings.BrokerId)) { <span class="ok" aria-label="已連線">●</span> }
+                                else { <span class="bad" aria-label="未連線">✕</span> }
+                                @p.BrokerName
+                            </span>
+                        </td>
+                        <td data-label="發送">
+                            <button type="button" role="switch" class="switch @(p.PublishEnabled ? "on" : null)"
+                                    aria-checked="@(p.PublishEnabled ? "true" : "false")" aria-label="@p.Settings.Name 發送資料"
+                                    title="@(p.PublishEnabled ? "發送中，點一下停止發送（模擬通訊中斷）" : "已停止發送，點一下開啟")"
+                                    @onclick="() => TogglePublishing(p)">
+                                <span class="switch-track"><span class="switch-thumb"></span></span>
+                                <span class="switch-text">@(p.PublishEnabled ? "開" : "關")</span>
+                            </button>
+                        </td>
+                        <td data-label="狀態"><span class="badge @StatusDisplay.PlcCssClass(p.Running)">@StatusDisplay.PlcText(p.Running)</span></td>
+                        <td data-label="間隔" class="num">@PublishInterval.ToSeconds(p.Settings.IntervalMs) 秒</td>
+                        <td data-label="點位">
+                            <button class="link" aria-expanded="@expanded" @onclick="() => ToggleDetail(p.Id)">
+                                @p.Settings.Tags.Count 個點位 @(expanded ? "▴" : "▾")
+                            </button>
+                        </td>
+                        <td data-label="最近發送">
+                            @if (!p.PublishEnabled)
+                            {
+                                <span class="muted">⏻ 已停止發送</span>
+                            }
+                            else if (p.LastError is not null)
+                            {
+                                <span class="error-text" title="@p.LastError">⚠ 發送失敗</span>
+                            }
+                            else
+                            {
+                                <span class="muted">@(p.LastPublishedAt?.ToLocalTime().ToString("HH:mm:ss") ?? "—")</span>
+                            }
+                        </td>
+                        <td class="col-actions">
+                            <div class="row-actions">
+                                <button class="start" disabled="@p.Running" @onclick="() => SetRunning(p.Id, true)">RUN</button>
+                                <button class="stop" disabled="@(!p.Running)" @onclick="() => SetRunning(p.Id, false)">STOP</button>
+                                <span class="action-sep" aria-hidden="true"></span>
+                                <button class="ghost" @onclick="() => OpenEdit(p)">編輯</button>
+                                <button class="ghost danger-text" @onclick="() => _deleteTarget = p">刪除</button>
+                            </div>
+                        </td>
+                    </tr>
+                    @if (expanded)
+                    {
+                        <tr class="detail">
+                            <td colspan="8">
+                                @if (p.LastError is not null)
+                                {
+                                    <p class="error-text">@p.LastError</p>
+                                }
+                                <table class="messages tag-values">
+                                    <thead><tr><th>點位</th><th>位址</th><th>型別</th><th>變化方式</th><th class="num">目前的值</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var (tag, value) in p.Settings.Tags.Zip(p.Values))
+                                        {
+                                            <tr>
+                                                <td>@tag.Name</td>
+                                                <td><code>@(tag.Address.Length == 0 ? "—" : tag.Address)</code></td>
+                                                <td>@tag.DataType</td>
+                                                <td>@Describe(tag)</td>
+                                                <td class="num"><code>@PlcTagRules.Format(value.Value)</code></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                                @if (p.LastData is { } data)
+                                {
+                                    <div class="detail-title muted small last-message">最近一次發送的訊息</div>
+                                    <code class="message-json">@MqttPayload.Serialize(data)</code>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+        </div>
+        <p class="list-footer muted small">共 @_plcs.Count 台 PLC</p>
+    }
+</section>
+
+</div>
+
+<Modal Open="_formOpen" Wide="true" Title="@(_editingId is null ? "新增 PLC" : "編輯 PLC")" OnClose="CloseForm">
+    <form class="modal-form" @onsubmit="Submit">
+        <div class="form-row">
+            <label class="grow">
+                <span>PLC 名稱</span>
+                <input @bind="_form.Name" @bind:event="oninput" placeholder="留空自動命名，例：plc-01" />
+            </label>
+            <label class="grow">
+                <span>MQTT 連線</span>
+                <select value="@_form.BrokerId" @onchange="OnBrokerChanged">
+                    @foreach (var b in _brokers)
+                    {
+                        <option value="@b.Id">@b.Name — @b.Address@(b.IsConnected ? "" : "（未連線）")</option>
+                    }
+                </select>
+            </label>
+        </div>
+        <div class="form-row">
+            <label class="grow">
+                <span>Topic 前綴</span>
+                <input @bind="_form.TopicPrefix" @bind:event="oninput" placeholder="可留空" />
+            </label>
+            <label class="grow">
+                <span>發送間隔（秒）</span>
+                <input type="number" step="any" min="1" max="@(PublishInterval.MaxMs / 1000)" @bind="_form.IntervalSeconds" />
+            </label>
+        </div>
+
+        <div class="tag-editor">
+            <div class="tag-editor-head">
+                <span>點位（@_form.Tags.Count）</span>
+                <span class="hint">每個發送間隔變化一次；位址只是標示，可留空</span>
+            </div>
+            <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr><th>名稱</th><th>位址</th><th>型別</th><th>變化方式</th><th>值 / 起始值</th><th>下限</th><th>上限</th><th>遞增量</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var t in _form.Tags)
+                    {
+                        <tr @key="t">
+                            <td><input class="tag-name" aria-label="點位名稱" @bind="t.Name" /></td>
+                            <td><input class="tag-address" aria-label="位址" @bind="t.Address" /></td>
+                            <td>
+                                <select aria-label="型別" @bind="t.DataType" @bind:after="t.OnTypeChanged">
+                                    @foreach (var type in Enum.GetValues<PlcDataType>()) { <option value="@type">@type</option> }
+                                </select>
+                            </td>
+                            <td>
+                                <select aria-label="變化方式" @bind="t.Mode">
+                                    @foreach (var mode in PlcTagRules.ModesOf(t.DataType)) { <option value="@mode">@mode.ToText()</option> }
+                                </select>
+                            </td>
+                            <td>
+                                @if (t.Mode == PlcTagMode.Random) { <span class="muted">—</span> }
+                                else if (t.DataType == PlcDataType.Bool)
+                                {
+                                    <select aria-label="值" @bind="t.InitialValue">
+                                        <option value="false">false</option>
+                                        <option value="true">true</option>
+                                    </select>
+                                }
+                                else { <input class="tag-number" aria-label="值" @bind="t.InitialValue" /> }
+                            </td>
+                            @if (t.ToTag().UsesRange())
+                            {
+                                <td><input class="tag-number" type="number" step="any" aria-label="下限" @bind="t.Min" /></td>
+                                <td><input class="tag-number" type="number" step="any" aria-label="上限" @bind="t.Max" /></td>
+                            }
+                            else
+                            {
+                                <td class="muted">—</td>
+                                <td class="muted">—</td>
+                            }
+                            <td>
+                                @if (t.Mode == PlcTagMode.Increment) { <input class="tag-number" type="number" step="any" aria-label="遞增量" @bind="t.Step" /> }
+                                else { <span class="muted">—</span> }
+                            </td>
+                            <td><button type="button" class="icon-btn" aria-label="刪除點位 @t.Name" title="刪除點位" @onclick="() => _form.Tags.Remove(t)">✕</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            </div>
+            <button type="button" disabled="@(_form.Tags.Count >= Plc.MaxTags)" @onclick="() => _form.Tags.Add(new TagForm())">＋ 新增點位</button>
+        </div>
+
+        <div class="topic-preview-box">
+            <div class="muted small">將發送到以下 Topic（所有點位合併為一則 JSON）</div>
+            <code>@TopicPath.Join(_form.TopicPrefix, string.IsNullOrWhiteSpace(_form.Name) ? "{PLC 名稱}" : _form.Name)</code>
+        </div>
+        @if (_formError is not null)
+        {
+            <p class="form-error" role="alert">@_formError</p>
+        }
+        <div class="modal-actions">
+            <button type="button" @onclick="CloseForm">取消</button>
+            <button type="submit" class="primary">@(_editingId is null ? "新增" : "儲存")</button>
+        </div>
+    </form>
+</Modal>
+
+<Modal Open="_deleteTarget is not null" Title="刪除 PLC" OnClose="() => _deleteTarget = null">
+    <p>確定要刪除 <strong>@_deleteTarget?.Settings.Name</strong> 嗎？刪除後會停止發送，點位設定也無法復原。</p>
+    <div class="modal-actions">
+        <button type="button" @onclick="() => _deleteTarget = null">取消</button>
+        <button type="button" class="danger" @onclick="ConfirmDelete">刪除</button>
+    </div>
+</Modal>
+
+@code {
+    private sealed class PlcForm
+    {
+        public string? Name { get; set; }
+        public string? TopicPrefix { get; set; }
+        public string BrokerId { get; set; } = MqttBrokerManager.DefaultBrokerId.ToString();
+        public double IntervalSeconds { get; set; }
+        public List<TagForm> Tags { get; init; } = [];
+    }
+
+    private sealed class TagForm
+    {
+        public string? Name { get; set; }
+        public string? Address { get; set; }
+        public PlcDataType DataType { get; set; } = PlcDataType.Int16;
+        public PlcTagMode Mode { get; set; } = PlcTagMode.Fixed;
+        public string? InitialValue { get; set; } = "0";
+        public decimal Min { get; set; }
+        public decimal Max { get; set; } = 100;
+        public decimal Step { get; set; } = 1;
+
+        public static TagForm From(PlcTag t) => new()
+        {
+            Name = t.Name, Address = t.Address, DataType = t.DataType, Mode = t.Mode,
+            // 統一成選單的選項，"True"、"1" 也要能正確顯示
+            InitialValue = t.DataType == PlcDataType.Bool
+                ? PlcTagRules.Format(PlcTagRules.RestoreValue(t, t.InitialValue) ?? false) : t.InitialValue,
+            Min = t.Min, Max = t.Max, Step = t.Step
+        };
+
+        public PlcTag ToTag() => new(Name ?? "", Address ?? "", DataType, Mode, InitialValue ?? "", Min, Max, Step);
+
+        // 換型別後，原本的變化方式與值可能不適用
+        public void OnTypeChanged()
+        {
+            if (!PlcTagRules.ModesOf(DataType).Contains(Mode)) Mode = PlcTagMode.Fixed;
+            if (PlcTagRules.RestoreValue(ToTag() with { Mode = PlcTagMode.Fixed }, InitialValue ?? "") is null
+                || DataType == PlcDataType.Bool)
+                InitialValue = DataType switch { PlcDataType.Bool => "false", PlcDataType.String => "", _ => "0" };
+        }
+    }
+
+    private IReadOnlyList<PlcSnapshot> _plcs = [];
+    private IReadOnlyList<BrokerSnapshot> _brokers = [];
+    private readonly HashSet<Guid> _expanded = [];
+    private bool _formOpen;
+    private PlcForm _form = new();
+    private Guid? _editingId;
+    private string? _formError;
+    private PlcSnapshot? _deleteTarget;
+
+    protected override void Refresh()
+    {
+        _plcs = Manager.GetAll();
+        _brokers = Brokers.GetAll();
+    }
+
+    private void SetRunning(Guid id, bool running)
+    {
+        Manager.SetRunning(id, running);
+        Refresh();
+    }
+
+    private void TogglePublishing(PlcSnapshot p)
+    {
+        if (Manager.SetPublishing(p.Id, !p.PublishEnabled) is { } result)
+        {
+            if (result.PublishEnabled) Toasts.Success($"{p.Settings.Name} 已開啟發送");
+            else Toasts.Info($"{p.Settings.Name} 已停止發送");
+        }
+        Refresh();
+    }
+
+    private void ToggleDetail(Guid id)
+    {
+        if (!_expanded.Remove(id)) _expanded.Add(id);
+    }
+
+    private void OpenAdd()
+    {
+        _editingId = null;
+        _formError = null;
+        _form = new PlcForm
+        {
+            IntervalSeconds = PublishInterval.ToSeconds(Options.Value.IntervalMs),
+            Tags = [.. PlcManager.DefaultTags.Select(TagForm.From)]
+        };
+        _form.TopicPrefix = DefaultPrefixOf(_form.BrokerId);
+        _formOpen = true;
+    }
+
+    private void OpenEdit(PlcSnapshot p)
+    {
+        _editingId = p.Id;
+        _formError = null;
+        _form = new PlcForm
+        {
+            Name = p.Settings.Name,
+            TopicPrefix = p.Settings.TopicPrefix,
+            BrokerId = p.Settings.BrokerId.ToString(),
+            IntervalSeconds = PublishInterval.ToSeconds(p.Settings.IntervalMs),
+            Tags = [.. p.Settings.Tags.Select(TagForm.From)]
+        };
+        _formOpen = true;
+    }
+
+    private void CloseForm() => _formOpen = false;
+
+    private string DefaultPrefixOf(string brokerId) =>
+        PlcManager.DefaultPrefix(_brokers.FirstOrDefault(b => b.Id.ToString() == brokerId)?.DefaultTopicPrefix);
+
+    // 切換 MQTT 連線時，若 Topic 前綴還是原連線的預設值（或空白），自動換成新連線的預設前綴
+    private void OnBrokerChanged(ChangeEventArgs e)
+    {
+        var newId = e.Value?.ToString() ?? MqttBrokerManager.DefaultBrokerId.ToString();
+        var current = TopicPath.Normalize(_form.TopicPrefix);
+        if (current.Length == 0 || current == DefaultPrefixOf(_form.BrokerId)) _form.TopicPrefix = DefaultPrefixOf(newId);
+        _form.BrokerId = newId;
+    }
+
+    private void Submit()
+    {
+        var settings = new PlcSettings(_form.Name ?? "", _form.TopicPrefix ?? "",
+            Guid.TryParse(_form.BrokerId, out var brokerId) ? brokerId : MqttBrokerManager.DefaultBrokerId,
+            PublishInterval.FromSeconds(_form.IntervalSeconds),
+            [.. _form.Tags.Select(t => t.ToTag())]);
+        var isNew = _editingId is null;
+        var result = _editingId is { } id ? Manager.Update(id, settings) : Manager.Add(settings);
+        _formError = result.Error;
+        if (result.Plc is { } plc)
+        {
+            _formOpen = false;
+            Toasts.Success(isNew ? $"已新增 PLC {plc.Settings.Name}" : $"已儲存 {plc.Settings.Name}");
+            Highlight(plc.Id);
+        }
+        Refresh();
+    }
+
+    private void ConfirmDelete()
+    {
+        if (_deleteTarget is null) return;
+        if (Manager.Remove(_deleteTarget.Id)) Toasts.Success($"已刪除 {_deleteTarget.Settings.Name}");
+        _deleteTarget = null;
+        Refresh();
+    }
+
+    private static string Describe(PlcTag t)
+    {
+        var text = t.Mode.ToText();
+        if (t.Mode == PlcTagMode.Increment) text += $" {t.Step}";
+        return t.UsesRange() ? $"{text}（{t.Min}～{t.Max}）" : text;
+    }
+}

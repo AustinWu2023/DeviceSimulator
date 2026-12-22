@@ -59,7 +59,7 @@ public class BrokerApiTests : ApiTest
         var loop = Text(await Post("/api/power-analyzers", 201, new { brokerId }), "id");
 
         Assert.Equal(2, (await GetJson($"/api/mqtt-brokers/{brokerId}")).GetProperty("deviceCount").GetInt32());
-        Assert.Contains("還有 2 個設備或電流環使用此連線",
+        Assert.Contains("還有 2 個設備、電流環或 PLC 使用此連線",
             Text(await Send(HttpMethod.Delete, $"/api/mqtt-brokers/{brokerId}", 400), "detail"));
 
         await Send(HttpMethod.Delete, $"/api/devices/{device}", 204);

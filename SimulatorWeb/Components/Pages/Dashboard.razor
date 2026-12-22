@@ -2,6 +2,7 @@
 @inherits LivePageBase
 @inject DeviceManager Devices
 @inject EnergyMeterManager Meters
+@inject PlcManager Plcs
 @inject MqttBrokerManager Brokers
 @inject IJSRuntime JS
 
@@ -11,7 +12,7 @@
     <header class="dash-header">
         <div>
             <h1>戰情看板</h1>
-            <p class="dash-sub">ITRI 設備與電流環即時狀態，每秒更新</p>
+            <p class="dash-sub">ITRI 設備、電流環與 PLC 即時狀態，每秒更新</p>
         </div>
         <div class="dash-meta">
             <span class="dash-clock">@_now.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss")</span>
@@ -44,7 +45,7 @@
     </header>
 
     <nav class="dash-tabs" aria-label="設備類型">
-        <a href="./?tab=@ItriTab" class="@(ShowMeters ? null : "active")" aria-current="@(ShowMeters ? null : "page")">
+        <a href="./?tab=@ItriTab" class="@(ShowItri ? "active" : null)" aria-current="@(ShowItri ? "page" : null)">
             ITRI <span class="chip-count">@_scopeCount</span>
             @if (_errors > 0) { <span class="alert-icon" title="@_errors 台發送異常">⚠</span> }
         </a>
@@ -52,9 +53,13 @@
             電流環 <span class="chip-count">@_meters.Count</span>
             @if (_meterErrors > 0) { <span class="alert-icon" title="@_meterErrors 個發送異常">⚠</span> }
         </a>
+        <a href="./?tab=@PlcsTab" class="@(ShowPlcs ? "active" : null)" aria-current="@(ShowPlcs ? "page" : null)">
+            PLC <span class="chip-count">@_plcList.Count</span>
+            @if (_plcErrors > 0) { <span class="alert-icon" title="@_plcErrors 台發送異常">⚠</span> }
+        </a>
     </nav>
 
-    @if (!ShowMeters)
+    @if (ShowItri)
     {
         <section class="kpi-row">
             <div class="kpi">
@@ -200,6 +205,102 @@
             </section>
         }
     }
+    else if (ShowPlcs)
+    {
+        <section class="kpi-row">
+            <div class="kpi">
+                <div class="kpi-label">PLC 總數</div>
+                <div class="kpi-value">@_plcList.Count</div>
+                <div class="kpi-note">@(_brokerFilter.Length > 0 ? "依目前選擇的 MQTT 連線" : "所有 MQTT 連線")</div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-label"><span class="dot good"></span>RUN</div>
+                <div class="kpi-value">@_plcRunning</div>
+                <div class="kpi-note">@Percent(_plcRunning, _plcList.Count)</div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-label"><span class="dot idle"></span>STOP</div>
+                <div class="kpi-value">@(_plcList.Count - _plcRunning)</div>
+                <div class="kpi-note">@Percent(_plcList.Count - _plcRunning, _plcList.Count)</div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-label">點位總數</div>
+                <div class="kpi-value">@_plcList.Sum(p => p.Values.Count)</div>
+                <div class="kpi-note">所有 PLC 合計</div>
+            </div>
+            <div class="kpi @(_plcErrors > 0 ? "alert" : null)">
+                <div class="kpi-label">
+                    @if (_plcErrors > 0) { <span class="alert-icon">⚠</span> }
+                    發送異常
+                </div>
+                <div class="kpi-value">@_plcErrors</div>
+                <div class="kpi-note">@(_plcErrors > 0 ? "最近一次發送失敗的 PLC 數" : "全部正常")</div>
+            </div>
+        </section>
+
+        @if (_brokers.Count > 1)
+        {
+            <div class="dash-filters">
+                <BrokerFilter Brokers="_brokers" @bind-Value="_brokerFilter" @bind-Value:after="Refresh" />
+            </div>
+        }
+
+        @if (_plcList.Count == 0)
+        {
+            <div class="dash-empty">
+                @if (_brokerFilter.Length > 0) { <text>此 MQTT 連線沒有 PLC。</text> }
+                else { <text>尚未新增任何 PLC，請先到 <NavLink href="plcs">PLC</NavLink> 頁新增。</text> }
+            </div>
+        }
+        else
+        {
+            <section class="device-grid">
+                @foreach (var plc in _plcList)
+                {
+                    <article class="device-card @(plc.PublishEnabled ? StatusDisplay.PlcCssClass(plc.Running) : "off")" @key="plc.Id">
+                        <div class="card-head">
+                            <div class="card-title">
+                                <div class="card-name">@plc.Settings.Name</div>
+                                <code class="card-topic" title="@plc.Settings.Topic">@plc.Settings.Topic</code>
+                                <div class="card-broker">
+                                    <span class="@(Brokers.IsConnected(plc.Settings.BrokerId) ? "ok" : "bad")">@(Brokers.IsConnected(plc.Settings.BrokerId) ? "●" : "✕")</span>
+                                    MQTT：@plc.BrokerName
+                                </div>
+                            </div>
+                            @if (plc.PublishEnabled)
+                            {
+                                <span class="state-tag @StatusDisplay.PlcCssClass(plc.Running)"><span class="icon">@StatusDisplay.PlcIcon(plc.Running)</span>@StatusDisplay.PlcText(plc.Running)</span>
+                            }
+                            else
+                            {
+                                <span class="state-tag off"><span class="icon">⏻</span>停止發送</span>
+                            }
+                        </div>
+
+                        <dl class="card-facts">
+                            @foreach (var v in plc.Values.Take(MaxCardTags))
+                            {
+                                <div>
+                                    <dt title="@v.Address">@v.Name</dt>
+                                    <dd>@PlcTagRules.Format(v.Value)</dd>
+                                </div>
+                            }
+                            @if (plc.Values.Count > MaxCardTags)
+                            {
+                                <div class="wide"><dt>另有 @(plc.Values.Count - MaxCardTags) 個點位，請到 PLC 頁查看</dt></div>
+                            }
+                            <div class="wide"><dt>最近更新</dt><dd>@Ago(plc.LastPublishedAt)</dd></div>
+                        </dl>
+
+                        @if (plc.LastError is not null)
+                        {
+                            <div class="card-error"><span class="alert-icon">⚠</span> @plc.LastError</div>
+                        }
+                    </article>
+                }
+            </section>
+        }
+    }
     else
     {
         <section class="kpi-row">
@@ -303,6 +404,10 @@
     /// <summary>ITRI 頁籤；網址沒有 tab 時（首頁 /）也顯示 ITRI</summary>
     private const string ItriTab = "itri";
     private const string MetersTab = "power-analyzers";
+    private const string PlcsTab = "plcs";
+
+    /// <summary>每張 PLC 卡片最多顯示的點位數，避免點位很多時卡片過長</summary>
+    private const int MaxCardTags = 8;
 
     /// <summary>舊的頁籤名稱，大螢幕可能已用這個網址開啟，仍要能顯示電流環</summary>
     private const string LegacyMetersTab = "current-loops";
@@ -311,9 +416,12 @@
     [SupplyParameterFromQuery] private string? Tab { get; set; }
 
     private bool ShowMeters => Tab is MetersTab or LegacyMetersTab;
+    private bool ShowPlcs => Tab == PlcsTab;
+    private bool ShowItri => !ShowMeters && !ShowPlcs;
 
     private IReadOnlyList<DeviceSnapshot> _devices = [];
     private IReadOnlyList<EnergyMeterSnapshot> _meters = []; // 已依 MQTT 連線篩選
+    private IReadOnlyList<PlcSnapshot> _plcList = [];     // 已依 MQTT 連線篩選
     private IReadOnlyList<BrokerSnapshot> _brokers = [];
     private DateTimeOffset _now = DateTimeOffset.UtcNow;
     private string _filter = DeviceStatusFilter.All;
@@ -338,6 +446,7 @@
     private ElementReference _root;
     private double _meterWatts;
     private int _meterErrors;
+    private int _plcRunning, _plcErrors;
     private int _scopeCount, _running, _paused, _idle, _errors, _controllerOnline;
 
     protected override async Task OnRefreshedAsync()
@@ -367,6 +476,10 @@
         _meterErrors = _meters.Count(meter => meter.LastError is not null);
         // 反接的功率為負值，取絕對值才是實際用電；停止發送的讀值已過時，不列入
         _meterWatts = _meters.Where(meter => meter.PublishEnabled).Sum(meter => Math.Abs(meter.LastData?.PowerConsumption ?? 0));
+
+        _plcList = Plcs.GetAll().Where(plc => MatchesBroker(plc.Settings.BrokerId)).ToList();
+        _plcRunning = _plcList.Count(plc => plc.Running);
+        _plcErrors = _plcList.Count(plc => plc.LastError is not null);
     }
 
     private bool Matches(DeviceSnapshot d) => DeviceStatusFilter.Matches(d, _filter) && MatchesBroker(d);
