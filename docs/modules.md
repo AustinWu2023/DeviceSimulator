@@ -6,10 +6,10 @@
 
 | | ITRI 設備 | 電流環 | PLC |
 |---|---|---|---|
-| 模擬對象 | 工研院 CNC 模組 | Finder 電表 | 自訂點位的 PLC，不限廠牌；另有 FANUC 類別 |
+| 模擬對象 | 工研院 CNC 模組 | Finder 電表 | 自訂點位的 PLC，不限廠牌；另有 FANUC、Mazak 類別 |
 | 專案資料夾 | `ItriCncSimulator/` | `EnergyMeterSimulator/` | `PlcSimulator/` |
 | 註冊方法 | `AddItriCncSimulator()` | `AddEnergyMeterSimulator()` | `AddPlcSimulator()` |
-| 業務規則 | `Simulation/Device.cs` | `Simulation/EnergyMeter.cs`、`Simulation/MachineLoad.cs` | `Simulation/Plc.cs`、`Simulation/PlcTagRules.cs`、`Simulation/FanucCnc.cs` |
+| 業務規則 | `Simulation/Device.cs` | `Simulation/EnergyMeter.cs`、`Simulation/MachineLoad.cs` | `Simulation/Plc.cs`、`Simulation/PlcTagRules.cs`、`Simulation/CncMachine.cs`、`Simulation/CncProfile.cs` |
 | 管理頁 | `/itri-devices`（`ItriDevices.razor`） | `/power-analyzers`（`EnergyMeters.razor`，舊網址 `/current-loops` 會轉址） | `/plcs`（`Plcs.razor`） |
 | API | `/api/devices` | `/api/power-analyzers`（舊網址 `/api/current-loops` 由 `Program.cs` 改寫過來） | `/api/plcs` |
 | MQTT 訊息 | 每次 11 個 Topic | 每次一則 JSON | 每次一則 JSON |
@@ -33,7 +33,8 @@
 | 調整電流環的加工循環、功率因數、電壓 | `EnergyMeterSimulator/Simulation/MachineLoad.cs` |
 | 新增電流環的 MQTT 欄位 | `Models/FinderPayload.cs`、`EnergyMeter.TakeDueMessage` |
 | 新增 PLC 點位的型別或變化方式 | `Models/PlcTag.cs`、`Simulation/PlcTagRules.cs`，以及 `StatusDisplay.cs` 的文字 |
-| 調整 FANUC 的加工循環、警報，或新增可連動的資料 | `PlcSimulator/Simulation/FanucCnc.cs`、`Models/Fanuc.cs` 的 `FanucSignal`，以及 `StatusDisplay.cs` 的文字與 [api.md](api.md) |
+| 新增 CNC 廠牌，或調整 FANUC、Mazak 的狀態文字、警報、範例點位 | `PlcSimulator/Simulation/CncProfile.cs`、`Models/Cnc.cs` 的 `PlcCategory`，以及 `StatusDisplay.cs`、`Plcs.razor` 的文字 |
+| 調整 CNC 的加工循環，或新增可連動的資料 | `PlcSimulator/Simulation/CncMachine.cs`、`Models/Cnc.cs` 的 `CncSignal`，以及 `StatusDisplay.cs` 的文字與 [api.md](api.md) |
 | 新增一種設備（例如磅秤、沖壓機） | [新增模組](#新增模組) |
 | 不再需要某一種設備 | [移除模組](#移除模組) |
 
@@ -146,7 +147,7 @@ Aspire（`DeviceSimulator.AppHost`）啟動的是整個 `SimulatorWeb`，新增�
 | `Components/Layout/MainLayout.razor` | 「PLC」選單 |
 | `Components/Pages/Plcs.razor` | 整個檔案 |
 | `Components/Pages/Dashboard.razor` | `PlcManager` 注入、頁籤、`ShowPlcs` 的區塊、`_plc` 開頭的欄位 |
-| `Components/Shared/StatusDisplay.cs` | `Plc` 開頭的方法，以及 `PlcTagMode`、`PlcCategory`、`FanucState`、`FanucSignal` 的方法 |
+| `Components/Shared/StatusDisplay.cs` | `Plc` 開頭的方法，以及 `PlcTagMode`、`PlcCategory`、`CncState`、`CncSignal` 的方法 |
 | `Endpoints/Plcs/` | 整個資料夾 |
 | `Endpoints/StatusEndpoint.cs` | `PlcManager` 與 `PlcCount` |
 | `tests/SimulatorWeb.Tests/` | `PlcApiTests.cs`，以及其他檔案中用到 `plcs` 的部分 |

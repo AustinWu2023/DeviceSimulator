@@ -3,14 +3,14 @@ using PlcSimulator.Simulation;
 
 namespace PlcSimulator.Tests;
 
-public class FanucTests
+public class CncTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 1, 1, 8, 0, 0, TimeSpan.Zero);
 
     private static PlcSettings Settings(params PlcTag[] tags) =>
         new("cnc-01", "factory/plc", Guid.Empty, 1000, tags, PlcCategory.Fanuc);
 
-    private static Plc NewFanuc() => Plc.Create(Settings([.. PlcManager.FanucTags]), T0);
+    private static Plc NewFanuc() => Plc.Create(Settings([.. PlcManager.DefaultTagsOf(PlcCategory.Fanuc)]), T0);
 
     private static object Value(Plc plc, string name) => plc.CurrentValues.Single(v => v.Name == name).Value;
 
@@ -45,8 +45,8 @@ public class FanucTests
     {
         var generic = Settings(new PlcTag("A", "DB1.DBW0")) with { Category = PlcCategory.Generic };
         Assert.Null(Plc.GetValidationError(generic));
-        Assert.Contains("只有 FANUC", Plc.GetValidationError(generic with { Tags = [.. PlcManager.FanucTags] }));
-        Assert.Throws<PlcValidationException>(() => Plc.Create(generic, T0).SetCncState(FanucState.Alarm));
+        Assert.Contains("只有 FANUC", Plc.GetValidationError(generic with { Tags = [.. PlcManager.DefaultTagsOf(PlcCategory.Fanuc)] }));
+        Assert.Throws<PlcValidationException>(() => Plc.Create(generic, T0).SetCncState(CncState.Alarm));
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public class FanucTests
     {
         Assert.Contains("請選擇", Plc.GetValidationError(Settings(new PlcTag("A", Mode: PlcTagMode.Linked))));
 
-        var plc = Plc.Create(Settings(new PlcTag("A", "f0.7", PlcDataType.Real, PlcTagMode.Linked, Signal: FanucSignal.AutoOperation)), T0);
+        var plc = Plc.Create(Settings(new PlcTag("A", "f0.7", PlcDataType.Real, PlcTagMode.Linked, Signal: CncSignal.AutoOperation)), T0);
 
         Assert.Equal((PlcDataType.Bool, "F0.7"), (plc.Settings.Tags[0].DataType, plc.Settings.Tags[0].Address));
     }
@@ -62,14 +62,14 @@ public class FanucTests
     [Fact]
     public void Every_signal_returns_its_declared_type_in_every_state()
     {
-        foreach (var state in Enum.GetValues<FanucState>())
+        foreach (var state in Enum.GetValues<CncState>())
         {
-            var cnc = new FanucCnc();
+            var cnc = new CncMachine(PlcCategory.Fanuc);
             cnc.Advance(10);
             cnc.SetState(state);
-            foreach (var signal in Enum.GetValues<FanucSignal>())
+            foreach (var signal in Enum.GetValues<CncSignal>())
             {
-                var expected = FanucCnc.TypeOf(signal) switch
+                var expected = CncMachine.TypeOf(signal) switch
                 {
                     PlcDataType.Bool => typeof(bool),
                     PlcDataType.String => typeof(string),
@@ -111,7 +111,7 @@ public class FanucTests
     {
         var plc = NewFanuc();
         var tools = new HashSet<decimal>();
-        var seconds = (int)Math.Ceiling(FanucCnc.CycleLength);
+        var seconds = (int)Math.Ceiling(CncMachine.CycleLength);
         for (var i = 0; i < seconds; i++)
         {
             plc.TakeDueMessage(T0.AddSeconds(i));
@@ -128,9 +128,9 @@ public class FanucTests
     [Fact]
     public void Intervals_longer_than_a_cycle_count_every_part()
     {
-        var cnc = new FanucCnc();
-        cnc.Advance(FanucCnc.CycleLength * 3.5);
-        Assert.Equal(3m, cnc.ValueOf(FanucSignal.PartCount));
+        var cnc = new CncMachine(PlcCategory.Fanuc);
+        cnc.Advance(CncMachine.CycleLength * 3.5);
+        Assert.Equal(3m, cnc.ValueOf(CncSignal.PartCount));
     }
 
     // ---------- 加工狀態 ----------
@@ -142,8 +142,8 @@ public class FanucTests
         Run(plc, 0, 10);
         var x = Number(plc, "AbsoluteX");
 
-        Assert.True(plc.SetCncState(FanucState.FeedHold));
-        Assert.False(plc.SetCncState(FanucState.FeedHold));
+        Assert.True(plc.SetCncState(CncState.FeedHold));
+        Assert.False(plc.SetCncState(CncState.FeedHold));
         Run(plc, 11, 15);
 
         Assert.Equal(x, Number(plc, "AbsoluteX"));
@@ -151,16 +151,16 @@ public class FanucTests
         Assert.True(Number(plc, "SpindleSpeed") > 0);
         Assert.Equal([true, false, true], new[] { "AutoOperation", "CycleStart", "FeedHold" }.Select(n => (bool)Value(plc, n)));
 
-        plc.SetCncState(FanucState.Machining);
+        plc.SetCncState(CncState.Machining);
         Run(plc, 16, 16);
         Assert.Equal(30m, Number(plc, "AbsoluteX") - x, 2);
     }
 
     [Theory]
-    [InlineData(FanucState.Alarm, "STOP", true, true, true, 1001)]
-    [InlineData(FanucState.EmergencyStop, "EMG", false, false, false, 0)]
+    [InlineData(CncState.Alarm, "STOP", true, true, true, 9001)]
+    [InlineData(CncState.EmergencyStop, "EMG", false, false, false, 0)]
     public void Alarm_and_emergency_stop_change_all_related_signals_at_once(
-        FanucState state, string status, bool auto, bool servo, bool emergencyStopReleased, int alarmNumber)
+        CncState state, string status, bool auto, bool servo, bool emergencyStopReleased, int alarmNumber)
     {
         var plc = NewFanuc();
         Run(plc, 0, 10);
@@ -172,11 +172,11 @@ public class FanucTests
         Assert.Equal(auto, Value(plc, "AutoOperation"));
         Assert.Equal(servo, Value(plc, "ServoReady"));
         Assert.Equal(emergencyStopReleased, Value(plc, "EmergencyStop"));
-        Assert.Equal(state == FanucState.Alarm, Value(plc, "Alarm"));
+        Assert.Equal(state == CncState.Alarm, Value(plc, "Alarm"));
         Assert.Equal(alarmNumber, Number(plc, "AlarmNumber"));
         Assert.Equal((0m, 0m, x), (Number(plc, "SpindleSpeed"), Number(plc, "SpindleLoad"), Number(plc, "AbsoluteX")));
 
-        plc.SetCncState(FanucState.Machining); // 重新加工從頭開始
+        plc.SetCncState(CncState.Machining); // 重新加工從頭開始
         Assert.Equal(0m, Number(plc, "CycleTime"));
     }
 
@@ -185,7 +185,7 @@ public class FanucTests
     {
         var plc = NewFanuc();
         Run(plc, 0, 10);
-        plc.SetCncState(FanucState.Idle);
+        plc.SetCncState(CncState.Idle);
 
         Assert.Equal("****", Value(plc, "RunStatus"));
         Assert.Equal((0m, 0m, 100m, 0m), (Number(plc, "AbsoluteX"), Number(plc, "AbsoluteY"), Number(plc, "AbsoluteZ"), Number(plc, "SpindleSpeed")));
@@ -196,15 +196,89 @@ public class FanucTests
     public void Stop_freezes_the_cycle_and_custom_tags_work_beside_linked_ones()
     {
         var plc = Plc.Create(Settings(
-            new("Time", "", Mode: PlcTagMode.Linked, Signal: FanucSignal.CycleTime),
+            new("Time", "", Mode: PlcTagMode.Linked, Signal: CncSignal.CycleTime),
             new("Count", "D1", PlcDataType.Int16, PlcTagMode.Increment)), T0);
         Run(plc, 0, 5);
         plc.SetRunning(false);
         Run(plc, 6, 9);
-        plc.SetCncState(FanucState.FeedHold); // 切換加工狀態不會讓其他點位多變化一次
+        plc.SetCncState(CncState.FeedHold); // 切換加工狀態不會讓其他點位多變化一次
 
         Assert.Equal([5m, 5m], plc.CurrentValues.Select(v => v.Value));
     }
+
+    [Theory]
+    [InlineData(PlcCategory.Fanuc, "SP9001 SSPA:01 MOTOR OVERHEAT")]
+    [InlineData(PlcCategory.Mazak, "41 SPINDLE MALFUNCTION 1")]
+    public void Active_alarm_is_available_without_alarm_tags(PlcCategory category, string expected)
+    {
+        var plc = Plc.Create(Settings(new PlcTag("A")) with { Category = category }, T0);
+        Assert.Null(plc.ActiveAlarm);
+
+        plc.SetCncState(CncState.Alarm);
+        Assert.Equal(expected, plc.ActiveAlarm!.ToString());
+
+        plc.SetCncState(CncState.Idle);
+        Assert.Null(plc.ActiveAlarm);
+    }
+
+    [Fact]
+    public void Alarm_can_be_chosen_switched_and_restored()
+    {
+        var plc = NewFanuc();
+        plc.SetCncState(CncState.Alarm, "ot0500");
+        Assert.Equal(("OT", 500m, "+ OVERTRAVEL (SOFT 1)"),
+            (Value(plc, "AlarmType"), Number(plc, "AlarmNumber"), Value(plc, "AlarmMessage")));
+        Assert.Equal("OT0500", Plc.Restore(plc.ToDefinition(), T0).ActiveAlarm!.Code);
+
+        Assert.False(plc.SetCncState(CncState.Alarm)); // 不指定時維持原本的警報
+        Assert.True(plc.SetCncState(CncState.Alarm, "PS0010"));
+        Assert.Equal("PS0010 IMPROPER G-CODE", plc.ActiveAlarm!.ToString());
+
+        Assert.Contains("SP9001", Assert.Throws<PlcValidationException>(() => plc.SetCncState(CncState.Alarm, "41")).Message);
+        Assert.Throws<PlcValidationException>(() => plc.SetCncState(CncState.Idle, "PS0010"));
+        Assert.Equal("PS0010", plc.ActiveAlarm!.Code);
+    }
+
+    [Fact]
+    public void Old_alarm_files_without_a_code_use_the_default_alarm()
+    {
+        var plc = NewFanuc();
+        plc.SetCncState(CncState.Alarm, "PS0010");
+        var def = plc.ToDefinition();
+        def.Cnc!.AlarmCode = null;
+        Assert.Equal("SP9001", Plc.Restore(def, T0).ActiveAlarm!.Code);
+    }
+
+    // ---------- Mazak ----------
+
+    [Fact]
+    public void Mazak_uses_mtconnect_names_values_and_coordinates()
+    {
+        var plc = Plc.Create(Settings([.. PlcManager.DefaultTagsOf(PlcCategory.Mazak)]) with { Category = PlcCategory.Mazak }, T0);
+        Run(plc, 0, 10);
+
+        Assert.Equal(["ACTIVE", "AUTOMATIC", "ARMED", "NORMAL", "AVAILABLE"],
+            new[] { "execution", "mode", "estop", "logic_cond", "avail" }.Select(n => Value(plc, n)));
+        Assert.Equal(-350m, Number(plc, "Xabs") - Number(plc, "Xpos")); // Xabs 是機械座標、Xpos 是工件座標
+
+        plc.SetCncState(CncState.FeedHold);
+        Assert.Equal("FEED_HOLD", Value(plc, "execution"));
+        plc.SetCncState(CncState.Alarm);
+        Assert.Equal(("STOPPED", "FAULT", 41m), (Value(plc, "execution"), Value(plc, "logic_cond"), Number(plc, "alarm_number")));
+
+        var restored = Plc.Restore(plc.ToDefinition(), T0);
+        Assert.Equal((PlcCategory.Mazak, "STOPPED"), (restored.Settings.Category, Value(restored, "execution")));
+
+        plc.SetCncState(CncState.EmergencyStop);
+        Assert.Equal(("TRIGGERED", "FAULT", 3m, "EMERGENCY STOP"), // 手冊中緊急停止就是 3 號警報
+            (Value(plc, "estop"), Value(plc, "logic_cond"), Number(plc, "alarm_number"), Value(plc, "alarm_message")));
+        plc.SetCncState(CncState.Idle);
+        Assert.Equal("READY", Value(plc, "execution"));
+    }
+
+    [Fact]
+    public void Mazak_addresses_are_not_checked() =>
+        Assert.Null(Plc.GetValidationError(Settings(new PlcTag("A", "DB1.DBW0")) with { Category = PlcCategory.Mazak }));
 
     // ---------- 存檔 ----------
 
@@ -213,12 +287,12 @@ public class FanucTests
     {
         var plc = NewFanuc();
         Run(plc, 0, 100);
-        plc.SetCncState(FanucState.FeedHold);
+        plc.SetCncState(CncState.FeedHold);
         string[] names = ["AbsoluteX", "AbsoluteY", "AbsoluteZ", "PartCount", "CycleTime", "OperationTime"];
         var expected = names.Select(n => Number(plc, n)).ToList();
 
         var restored = Plc.Restore(plc.ToDefinition(), T0);
-        Assert.Equal(FanucState.FeedHold, restored.CncState);
+        Assert.Equal(CncState.FeedHold, restored.CncState);
         Assert.Equal(expected, names.Select(n => Number(restored, n)));
 
         restored.Reconfigure(restored.Settings with { IntervalMs = 2000 }, T0);

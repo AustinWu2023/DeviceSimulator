@@ -59,7 +59,7 @@ public sealed class CreatePlcEndpoint(PlcManager plcs, MqttBrokerManager brokers
         Summary(s =>
         {
             s.Summary = "新增 PLC";
-            s.Description = "新增後立即以 RUN 狀態開始依間隔發送。不帶 tags 時使用該類別的範例點位；category 為 Fanuc 時範例點位包含主軸、進給、座標等 CNC 資料。";
+            s.Description = "新增後立即以 RUN 狀態開始依間隔發送。不帶 tags 時使用該類別的範例點位；category 為 Fanuc 或 Mazak 時範例點位包含主軸、進給、座標等 CNC 資料。";
             s.ExampleRequest = new CreatePlcRequest
             {
                 Name = "plc-01",
@@ -142,9 +142,9 @@ public sealed class SetCncStateEndpoint(PlcManager plcs) : Endpoint<SetCncStateR
         Group<PlcsGroup>();
         Summary(s =>
         {
-            s.Summary = "切換 FANUC 的加工狀態";
-            s.Description = "所有連動的點位一起改變，並立即發送一次。不是 FANUC 的 PLC 回 400。";
-            s.ExampleRequest = new SetCncStateRequest { State = FanucState.Alarm };
+            s.Summary = "切換 CNC 的加工狀態";
+            s.Description = "所有連動的點位一起改變；切換為 Alarm 時可用 alarmCode 選擇警報，並立即發送一次。通用類別的 PLC 回 400。";
+            s.ExampleRequest = new SetCncStateRequest { State = CncState.Alarm, AlarmCode = "SP9001" };
         });
     }
 
@@ -155,7 +155,7 @@ public sealed class SetCncStateEndpoint(PlcManager plcs) : Endpoint<SetCncStateR
             ThrowError("請指定 state");
             return;
         }
-        var result = plcs.SetCncState(req.Id, state);
+        var result = plcs.SetCncState(req.Id, state, req.AlarmCode);
         if (result.NotFound) await Send.NotFoundAsync(ct);
         else if (result.Error is not null) ThrowError(result.Error);
         else await Send.OkAsync(PlcResponse.From(result.Plc!), ct);

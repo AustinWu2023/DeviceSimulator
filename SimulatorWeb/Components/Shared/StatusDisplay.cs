@@ -57,42 +57,51 @@ public static class StatusDisplay
         _ => "固定"
     };
 
-    public static string ToText(this PlcCategory category) => category == PlcCategory.Fanuc ? "FANUC" : "通用";
-
-    public static string ToText(this FanucState state) => state switch
+    public static string ToText(this PlcCategory category) => category switch
     {
-        FanucState.Machining => "加工中",
-        FanucState.FeedHold => "進給保持",
-        FanucState.Alarm => "警報",
-        FanucState.EmergencyStop => "緊急停止",
+        PlcCategory.Fanuc => "FANUC",
+        PlcCategory.Mazak => "Mazak",
+        _ => "通用"
+    };
+
+    public static string ToText(this CncState state) => state switch
+    {
+        CncState.Machining => "加工中",
+        CncState.FeedHold => "進給保持",
+        CncState.Alarm => "警報",
+        CncState.EmergencyStop => "緊急停止",
         _ => "待機"
     };
 
-    public static string ToText(this FanucSignal signal) => signal switch
+    public static string ToText(this CncSignal signal) => signal switch
     {
-        FanucSignal.AutoOperation => "自動運轉中",
-        FanucSignal.CycleStart => "循環啟動中",
-        FanucSignal.FeedHold => "進給保持中",
-        FanucSignal.ServoReady => "伺服準備完成",
-        FanucSignal.Alarm => "警報中",
-        FanucSignal.EmergencyStop => "緊急停止（true 為正常）",
-        FanucSignal.RunStatus => "運轉狀態",
-        FanucSignal.ProgramName => "程式名稱",
-        FanucSignal.ToolNumber => "刀具編號",
-        FanucSignal.SpindleSpeed => "主軸轉速",
-        FanucSignal.SpindleLoad => "主軸負載",
-        FanucSignal.FeedRate => "進給速度",
-        FanucSignal.AbsoluteX => "X 絕對座標",
-        FanucSignal.AbsoluteY => "Y 絕對座標",
-        FanucSignal.AbsoluteZ => "Z 絕對座標",
-        FanucSignal.MachineX => "X 機械座標",
-        FanucSignal.MachineY => "Y 機械座標",
-        FanucSignal.MachineZ => "Z 機械座標",
-        FanucSignal.PartCount => "加工件數",
-        FanucSignal.CycleTime => "循環時間",
-        FanucSignal.OperationTime => "累計加工時間",
-        FanucSignal.AlarmNumber => "警報號碼",
-        FanucSignal.AlarmMessage => "警報訊息",
+        CncSignal.AutoOperation => "自動運轉中",
+        CncSignal.CycleStart => "循環啟動中",
+        CncSignal.FeedHold => "進給保持中",
+        CncSignal.ServoReady => "伺服準備完成",
+        CncSignal.Alarm => "警報中",
+        CncSignal.EmergencyStop => "緊急停止（true 為正常）",
+        CncSignal.RunStatus => "運轉狀態",
+        CncSignal.ProgramName => "程式名稱",
+        CncSignal.ToolNumber => "刀具編號",
+        CncSignal.SpindleSpeed => "主軸轉速",
+        CncSignal.SpindleLoad => "主軸負載",
+        CncSignal.FeedRate => "進給速度",
+        CncSignal.AbsoluteX => "X 絕對座標",
+        CncSignal.AbsoluteY => "Y 絕對座標",
+        CncSignal.AbsoluteZ => "Z 絕對座標",
+        CncSignal.MachineX => "X 機械座標",
+        CncSignal.MachineY => "Y 機械座標",
+        CncSignal.MachineZ => "Z 機械座標",
+        CncSignal.PartCount => "加工件數",
+        CncSignal.CycleTime => "循環時間",
+        CncSignal.OperationTime => "累計加工時間",
+        CncSignal.AlarmType => "警報類別",
+        CncSignal.AlarmNumber => "警報號碼",
+        CncSignal.AlarmMessage => "警報訊息",
+        CncSignal.ControllerMode => "運轉模式",
+        CncSignal.EmergencyStopStatus => "緊急停止（ARMED / TRIGGERED）",
+        CncSignal.Condition => "警報狀態（NORMAL / FAULT）",
         _ => signal.ToString()
     };
 }

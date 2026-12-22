@@ -7,11 +7,14 @@ public enum PlcCategory
     Generic,
 
     /// <summary>FANUC：檢查 PMC 位址格式，點位可以連動內建的 CNC 加工循環</summary>
-    Fanuc
+    Fanuc,
+
+    /// <summary>Mazak：點位可以連動內建的 CNC 加工循環，範例點位使用 MTConnect 的名稱，不檢查位址格式</summary>
+    Mazak
 }
 
-/// <summary>FANUC CNC 的加工狀態</summary>
-public enum FanucState
+/// <summary>CNC 的加工狀態</summary>
+public enum CncState
 {
     /// <summary>待機（重置狀態）：回到原點，主軸停止</summary>
     Idle,
@@ -29,8 +32,8 @@ public enum FanucState
     EmergencyStop
 }
 
-/// <summary>可以連動的 CNC 資料，型別見 <see cref="PlcSimulator.Simulation.FanucCnc.TypeOf"/></summary>
-public enum FanucSignal
+/// <summary>可以連動的 CNC 資料，型別見 <see cref="PlcSimulator.Simulation.CncMachine.TypeOf"/></summary>
+public enum CncSignal
 {
     /// <summary>自動運轉中（OP）：進給保持與加工中發生警報時仍為 true，重置後才是 false</summary>
     AutoOperation,
@@ -50,7 +53,7 @@ public enum FanucSignal
     /// <summary>緊急停止（*ESP），負邏輯：true 為正常</summary>
     EmergencyStop,
 
-    /// <summary>運轉狀態文字，與 CNC 畫面相同：STRT、HOLD、STOP、****（重置）、EMG</summary>
+    /// <summary>運轉狀態文字，依廠牌不同，見 <see cref="PlcSimulator.Simulation.CncProfile"/></summary>
     RunStatus,
 
     /// <summary>加工程式名稱</summary>
@@ -99,13 +102,25 @@ public enum FanucSignal
     AlarmNumber,
 
     /// <summary>警報訊息，沒有警報時為空字串</summary>
-    AlarmMessage
+    AlarmMessage,
+
+    /// <summary>運轉模式文字，例：MEM、AUTOMATIC</summary>
+    ControllerMode,
+
+    /// <summary>緊急停止文字（MTConnect）：ARMED 為正常、TRIGGERED 為緊急停止</summary>
+    EmergencyStopStatus,
+
+    /// <summary>警報狀態文字（MTConnect）：NORMAL、FAULT</summary>
+    Condition,
+
+    /// <summary>警報類別，例：SP、OT（FANUC）、A、C（Mazak）；沒有警報時為空字串</summary>
+    AlarmType
 }
 
-/// <summary>FANUC CNC 狀態的存檔格式。新增欄位時要給預設值，讓舊的存檔仍能讀取</summary>
-public sealed class FanucCncDefinition
+/// <summary>CNC 狀態的存檔格式。新增欄位時要給預設值，讓舊的存檔仍能讀取</summary>
+public sealed class CncDefinition
 {
-    public FanucState State { get; set; } = FanucState.Machining;
+    public CncState State { get; set; } = CncState.Machining;
 
     /// <summary>目前循環已執行的秒數</summary>
     public double CycleSeconds { get; set; }
@@ -114,4 +129,7 @@ public sealed class FanucCncDefinition
     public double OperationSeconds { get; set; }
 
     public int PartCount { get; set; }
+
+    /// <summary>發生中的警報代號，只有警報狀態才有</summary>
+    public string? AlarmCode { get; set; }
 }

@@ -74,7 +74,7 @@ public class ApiContractTests : ApiTest
             "voltage", "runningCurrent", "standbyCurrent", "reversed", "state", "publishEnabled", "totalEnergy",
             "lastPublishedAt", "lastError", "lastMessage");
         AssertFields(plc, "id", "name", "category", "topicPrefix", "topic", "brokerId", "brokerName", "intervalSeconds",
-            "tags", "running", "cncState", "publishEnabled", "values", "lastPublishedAt", "lastError", "lastMessage");
+            "tags", "running", "cncState", "activeAlarm", "publishEnabled", "values", "lastPublishedAt", "lastError", "lastMessage");
         AssertFields(plc.GetProperty("tags")[0], "name", "address", "dataType", "mode", "initialValue", "min", "max", "step", "signal");
         AssertFields(plc.GetProperty("values")[0], "name", "address", "value");
         AssertFields(broker, "id", "name", "host", "port", "username", "hasPassword", "useTls", "allowUntrustedCertificate", "defaultTopicPrefix",

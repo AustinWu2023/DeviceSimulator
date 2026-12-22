@@ -34,7 +34,7 @@ public enum PlcTagMode
     /// <summary>每次在 true / false 之間切換，只能用於 Bool</summary>
     Toggle,
 
-    /// <summary>連動 CNC 的資料（<see cref="FanucSignal"/>），只能用於 FANUC</summary>
+    /// <summary>連動 CNC 的資料（<see cref="CncSignal"/>），不能用於通用類別</summary>
     Linked
 }
 
@@ -58,4 +58,4 @@ public sealed record PlcTag(
     decimal Min = 0,
     decimal Max = 100,
     decimal Step = 1,
-    FanucSignal? Signal = null);
+    CncSignal? Signal = null);

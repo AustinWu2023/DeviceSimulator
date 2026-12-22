@@ -27,7 +27,7 @@ public sealed record PlcSettings(string Name, string TopicPrefix, Guid BrokerId,
 
 /// <summary>
 /// PLC（充血模型）：自己負責 RUN / STOP、點位目前的值與發送排程，單一點位的規則在 <see cref="PlcTagRules"/>，
-/// FANUC 的加工循環在 <see cref="FanucCnc"/>。
+/// CNC 類別的加工循環在 <see cref="CncMachine"/>。
 /// 不是執行緒安全的，由 <see cref="PlcManager"/> 負責加鎖。
 /// </summary>
 public sealed class Plc
@@ -36,17 +36,17 @@ public sealed class Plc
     public const int MaxTags = 200;
     public const string CategoryChangedError = "PLC 類別新增後不可變更";
 
-    private readonly FanucCnc? _cnc; // 只有 FANUC 才有
+    private readonly CncMachine? _cnc; // 通用類別為 null
     private object[] _values = []; // 與 Settings.Tags 的順序相同
     private DateTimeOffset _nextScanAt;
     private bool _publishNow = true; // 剛新增、重啟或設定改變：立即發送一次目前的值，不等下一個間隔
 
-    private Plc(Guid id, PlcSettings settings, DateTimeOffset createdAt, DateTimeOffset now, FanucCncDefinition? cnc = null)
+    private Plc(Guid id, PlcSettings settings, DateTimeOffset createdAt, DateTimeOffset now, CncDefinition? cnc = null)
     {
         Id = id;
         Settings = settings;
         CreatedAt = createdAt;
-        if (settings.Category == PlcCategory.Fanuc) _cnc = FanucCnc.Restore(cnc);
+        if (CncProfile.Of(settings.Category) is not null) _cnc = CncMachine.Restore(settings.Category, cnc);
         _values = [.. settings.Tags.Select(InitialOf)];
         _nextScanAt = now.AddMilliseconds(settings.IntervalMs);
     }
@@ -60,8 +60,11 @@ public sealed class Plc
 
     public bool PublishEnabled { get; private set; } = true;
 
-    /// <summary>CNC 的加工狀態，不是 FANUC 時為 null</summary>
-    public FanucState? CncState => _cnc?.State;
+    /// <summary>CNC 的加工狀態，通用類別為 null</summary>
+    public CncState? CncState => _cnc?.State;
+
+    /// <summary>CNC 發生中的警報，沒有警報或通用類別時為 null</summary>
+    public CncAlarm? ActiveAlarm => _cnc?.ActiveAlarm;
 
     // 最近一次發送的結果
     public PlcPayload? LastData { get; private set; }
@@ -163,11 +166,20 @@ public sealed class Plc
     }
 
     /// <summary>切換 CNC 的加工狀態，回傳是否有改變。STOP 時也會立即反映到連動的點位</summary>
-    /// <exception cref="PlcValidationException">不是 FANUC</exception>
-    public bool SetCncState(FanucState state)
+    /// <param name="alarmCode">要觸發的警報代號，只用於警報狀態；不指定時使用第一種</param>
+    /// <exception cref="PlcValidationException">通用類別沒有加工狀態，或警報代號不正確</exception>
+    public bool SetCncState(CncState state, string? alarmCode = null)
     {
-        if (_cnc is null) throw new PlcValidationException("只有 FANUC 可以切換加工狀態");
-        if (!_cnc.SetState(state)) return false;
+        if (_cnc is null) throw new PlcValidationException($"只有 {CncProfile.SupportedNames} 可以切換加工狀態");
+        CncAlarm? alarm = null;
+        if (alarmCode is not null)
+        {
+            if (state != Models.CncState.Alarm) throw new PlcValidationException("只有切換為警報時可以指定警報代號");
+            var profile = CncProfile.Of(Settings.Category)!;
+            alarm = profile.FindAlarm(alarmCode) ?? throw new PlcValidationException(
+                $"警報代號不正確，可用的代號：{string.Join("、", profile.Alarms.Select(a => a.Code))}");
+        }
+        if (!_cnc.SetState(state, alarm)) return false;
         _values = [.. Settings.Tags.Select((t, i) => t.Mode == PlcTagMode.Linked ? InitialOf(t) : _values[i])];
         _publishNow = true;
         return true;
