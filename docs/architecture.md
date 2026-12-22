@@ -23,8 +23,8 @@
 | `Broker` | `MqttBrokerManagement/Broker.cs` | MQTT 連線實體（充血模型）：名稱 / Host / Port / 前綴 / 帳密的驗證與正規化、密碼保留規則 |
 | `MqttBrokerManager` | `MqttBrokerManagement/MqttBrokerManager.cs` | 協調者：執行緒安全（lock）、存檔、名稱不可重複；每個連線一個 client，背景連線、斷線自動重連（指數退避，最長 30 秒） |
 | `TopicMessageBuilder` | `ItriCncSimulator/Infrastructure/MqttMessageBuilder/` | 把一筆 ITRI 資料拆成 11 個 Topic 訊息 |
-| Persistence | `ItriCncSimulator/Persistence/`、`EnergyMeterSimulator/Persistence/`、`PlcSimulator/Persistence/`、`MqttBrokerManagement/Persistence/` | 設備、電流環、PLC、MQTT 連線設定各自的 JSON 存檔（先寫暫存檔再取代，避免寫一半） |
-| Web UI | `SimulatorWeb/Components/` | 戰情看板、MQTT Broker、ITRI、電流環、PLC 五個頁面，每秒重新整理 |
+| Persistence | `ItriCncSimulator/Persistence/`、`EnergyMeterSimulator/Persistence/`、`PlcSimulator/Persistence/`、`MqttBrokerManagement/Persistence/` | 設備、電流環、CNC、PLC、MQTT 連線設定各自的 JSON 存檔（先寫暫存檔再取代，避免寫一半） |
+| Web UI | `SimulatorWeb/Components/` | 戰情看板、MQTT Broker、ITRI、電流環、CNC、PLC 六個頁面，每秒重新整理 |
 | REST API | `SimulatorWeb/Endpoints/` | FastEndpoints + Swagger，與 Web UI 共用同一個 DeviceManager / EnergyMeterManager / PlcManager，結果即時同步 |
 | `EnergyMeter` | `EnergyMeterSimulator/Simulation/EnergyMeter.cs` | 電流環實體（充血模型）：用電狀態、累計用電量、最近 5 分鐘的讀值、發送排程與設定驗證 |
 | `MachineLoad` | `EnergyMeterSimulator/Simulation/MachineLoad.cs` | 機台用電模型：依電流環 Id、設定、狀態與時間算出電壓、電流、功率因數 |
@@ -32,7 +32,7 @@
 | `EnergyMeterPublishWorker` | `EnergyMeterSimulator/EnergyMeterPublishWorker.cs` | 繼承 `PublishWorker`，發送電流環的讀值 |
 | `Plc` | `PlcSimulator/Simulation/Plc.cs` | PLC 實體（充血模型）：RUN / STOP、點位目前的值、發送排程與設定驗證 |
 | `PlcTagRules` | `PlcSimulator/Simulation/PlcTagRules.cs` | 單一點位的規則：型別與變化方式的驗證、起始值、下一個值 |
-| `CncMachine` | `PlcSimulator/Simulation/CncMachine.cs` | CNC 類別（FANUC、Mazak）共用的加工循環：由加工狀態與循環時間推算主軸、進給、座標、件數與狀態訊號 |
+| `CncMachine` | `PlcSimulator/Simulation/CncMachine.cs` | CNC 類別（FANUC、Mazak、SINUMERIK）共用的加工循環：由加工狀態與循環時間推算主軸、進給、座標、件數與狀態訊號 |
 | `CncProfile` | `PlcSimulator/Simulation/CncProfile.cs` | 各 CNC 廠牌的差異：狀態文字、可觸發的警報、程式名稱、範例點位 |
 | `PlcManager` | `PlcSimulator/Simulation/PlcManager.cs` | 協調者：執行緒安全（lock）、存檔、同一個 MQTT 連線內 PLC Topic 不可重複 |
 | `PlcPublishWorker` | `PlcSimulator/PlcPublishWorker.cs` | 繼承 `PublishWorker`，發送 PLC 的點位 |
@@ -122,13 +122,13 @@ stateDiagram-v2
 - **變化方式**：固定、遞增（超出上下限時從另一端重新開始）、隨機（上下限之間，小數取到第 2 位）、切換（true / false 交替）。
 - 新增後的第一則訊息是起始值，下一個間隔才開始變化；切換 RUN / STOP、編輯、開啟發送時會立即多發送一次目前的值，不會讓點位多變化一次。
 - 停止發送是模擬通訊中斷：RUN 中的點位仍會繼續變化。這種設備沒有離線訊息。
-- 位址只是標示，會放進訊息但不影響行為；通用類別不限廠牌，只有 FANUC 類別會檢查 PMC 位址格式。只能透過 MQTT 讀取，不提供 PLC 通訊協定（例如 Modbus TCP），下游也無法寫入。
+- 位址只是標示，會放進訊息但不影響行為；通用類別不限廠牌，FANUC 會檢查 PMC 位址格式，SIMATIC S7 會檢查 S7 位址格式與型別是否相符。只能透過 MQTT 讀取，不提供 PLC 通訊協定（例如 Modbus TCP），下游也無法寫入。
 - 數值以 decimal 計算，0.1 之類的小數累加不會有誤差。
 - 點位的值會存檔，重啟後從存檔的值繼續，服務停機期間不計。
 
-#### CNC 類別（FANUC、Mazak）
+#### CNC 類別（FANUC、Mazak、SINUMERIK）
 
-新增 PLC 時選擇，之後不可變更。內建一個約 76 秒的加工循環（銑外框 → 鑽 4 孔 → 攻牙 4 孔，每段各換一把刀），「連動」的點位從中取值，所以主軸、進給、座標與狀態訊號互相一致；座標的變化量與進給速度相符。其他變化方式的點位仍各自變化，可以混用。
+在 CNC 頁新增時選擇，之後不可變更。程式與存檔和 PLC 共用（`/api/plcs`、`plcs.json`），畫面依類別分成 CNC 與 PLC 兩個頁籤。內建一個約 76 秒的加工循環（銑外框 → 鑽 4 孔 → 攻牙 4 孔，每段各換一把刀），「連動」的點位從中取值，所以主軸、進給、座標與狀態訊號互相一致；座標的變化量與進給速度相符。其他變化方式的點位仍各自變化，可以混用。
 
 FANUC 的狀態訊號：
 
@@ -140,7 +140,7 @@ FANUC 的狀態訊號：
 | 緊急停止 | 停在目前位置 | 停止 | 0 / 0 / 0 | 0 | 0 |
 | 待機 | 回到原點 | 停止 | 0 / 0 / 0 | 0 | 1 |
 
-座標與主軸的行為 Mazak 相同，範例點位的狀態文字如下：
+其他廠牌的座標與主軸行為相同。Mazak 範例點位的狀態文字：
 
 | 加工狀態 | `execution` | `estop` | `logic_cond` |
 |---|---|---|---|
@@ -150,6 +150,18 @@ FANUC 的狀態訊號：
 | 緊急停止 | STOPPED | TRIGGERED | FAULT（3 EMERGENCY STOP） |
 | 待機 | READY | ARMED | NORMAL |
 
+SINUMERIK 範例點位的狀態代號：
+
+| 加工狀態 | `progStatus` | `chanStatus` | `chanAlarm` | `textIndex` |
+|---|---|---|---|---|
+| 加工中 | 3 in progress | 1 active | 0 | 0 |
+| 進給保持 | 2 stopped | 2 interrupted | 0 | 0 |
+| 警報（加工中發生） | 2 stopped | 2 interrupted | 2 | 警報號碼 |
+| 緊急停止（加工中發生） | 2 stopped | 2 interrupted | 2 | 3000 |
+| 待機 | 5 aborted | 0 RESET | 0 | 0 |
+
+待機時發生警報或緊急停止，`progStatus` 為 5、`chanStatus` 為 0。
+
 - 從進給保持恢復時接續原位置；從警報、緊急停止或待機重新加工時循環從頭開始，中斷的那一件不計入件數。
 - 切換加工狀態會立即發送一次。它與 RUN / STOP 是分開的：STOP 時循環停住，但切換加工狀態仍會立即反映。
 - FANUC：座標、負載、程式名稱等資料在實機是由 CNC 讀取，PMC 沒有固定位址，範例點位的位址留空。`D100`（件數）也只是範例，實機由機台廠決定。
@@ -157,8 +169,14 @@ FANUC 的狀態訊號：
 - 警報的號碼與訊息來源（因機型與版本而異，用於實機前請核對）：
   - FANUC：Series 0i-D 的警報表，取自第三方整理的 [KFAS](https://kfasllc.com/Fanuc-0iD-Alarm-List.htm)，尚未與原廠手冊核對。
   - Mazak：原廠手冊 H740HA0030E（MAZATROL MATRIX，2006 年），較新的 Smooth 系列可能不同。200～399 是各機台的 PLC 警報，內容因機台而異，因此不提供。
+  - SINUMERIK：原廠的 840D sl [警報手冊](https://cache.industry.siemens.com/dl/files/189/109801189/att_1077320/v1/840Dsl_alarms_diagnostics_man_0721_en-US.pdf)（07/2021），訊息中的通道、單節與軸名稱為範例值。
 - 不論哪一種警報，座標與主軸都依上表的「警報」處理，不模擬個別警報的停止方式。
 - Mazak：範例點位的名稱取自 Mazak 的 MTConnect 示範站，運轉狀態使用 MTConnect 標準的值。**`Xabs` 是機械座標、`Xpos` 是工件座標**，不要依字面判斷。`alarm_number`、`alarm_message` 是自訂名稱。進給 `Fact` 的單位為 mm/min，MTConnect 標準為 mm/s。警報與緊急停止時的 `execution` 尚未與實機核對。只透過 MQTT 發送，不提供 MTConnect Agent（HTTP / XML）。
+- SINUMERIK：點位名稱與狀態值取自原廠的 840D sl [NC 變數手冊](https://cache.industry.siemens.com/dl/files/139/109769139/att_991204/v1/840Dsl_ncvar_lists_man_0619_en-US.pdf)（A5E40870419B，06/2019），828D 與 ONE 可能不同。**`actToolEdgeCenterPos` 是工件座標、`actToolBasePos` 是機械座標**，`[1]`～`[3]` 為 X、Y、Z 軸。警報號碼是 `textIndex`；手冊中的 `alarmNo` 是開機後第幾個警報，不是號碼。`alarmText` 是自訂名稱。各狀態對應的代號為依手冊推定，尚未與實機核對。不提供 OPC UA。
+
+#### SIMATIC S7 類別
+
+和通用類別相同，另外檢查位址格式並帶入 S7 的範例點位。範例點位各自變化，不會互相連動；不提供 S7 通訊協定與 OPC UA。位址格式依據第三方的 [AutomationDirect 位址表](https://cdn.automationdirect.com/static/helpfiles/c-more/cm5/content/635.htm)，尚未與 Siemens 原廠手冊核對。
 
 ### 發送排程
 
@@ -216,7 +234,7 @@ flowchart TD
 data/
 ├─ brokers.json                         # 自行新增的 MQTT 連線
 ├─ current-loops.json                   # 電流環
-├─ plcs.json                            # PLC（含點位設定與目前的值）
+├─ plcs.json                            # PLC 與 CNC（含點位設定與目前的值）
 └─ devices/
    ├─ default/                          # 系統預設連線
    │  └─ CNC-01_1a2b3c4d.json           # {設備名稱}_{Id 前 8 碼}.json

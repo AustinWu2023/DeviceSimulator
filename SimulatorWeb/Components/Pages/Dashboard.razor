@@ -12,7 +12,7 @@
     <header class="dash-header">
         <div>
             <h1>戰情看板</h1>
-            <p class="dash-sub">ITRI 設備、電流環與 PLC 即時狀態，每秒更新</p>
+            <p class="dash-sub">ITRI 設備、電流環、CNC 與 PLC 即時狀態，每秒更新</p>
         </div>
         <div class="dash-meta">
             <span class="dash-clock">@_now.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss")</span>
@@ -53,9 +53,13 @@
             電流環 <span class="chip-count">@_meters.Count</span>
             @if (_meterErrors > 0) { <span class="alert-icon" title="@_meterErrors 個發送異常">⚠</span> }
         </a>
+        <a href="./?tab=@CncsTab" class="@(ShowCncs ? "active" : null)" aria-current="@(ShowCncs ? "page" : null)">
+            CNC <span class="chip-count">@_cncs.Count</span>
+            @if (ErrorCount(_cncs) is > 0 and var cncErrors) { <span class="alert-icon" title="@cncErrors 台發送異常">⚠</span> }
+        </a>
         <a href="./?tab=@PlcsTab" class="@(ShowPlcs ? "active" : null)" aria-current="@(ShowPlcs ? "page" : null)">
-            PLC <span class="chip-count">@_plcList.Count</span>
-            @if (_plcErrors > 0) { <span class="alert-icon" title="@_plcErrors 台發送異常">⚠</span> }
+            PLC <span class="chip-count">@_plcOnly.Count</span>
+            @if (ErrorCount(_plcOnly) is > 0 and var plcErrors) { <span class="alert-icon" title="@plcErrors 台發送異常">⚠</span> }
         </a>
     </nav>
 
@@ -205,36 +209,57 @@
             </section>
         }
     }
-    else if (ShowPlcs)
+    else if (ShowPlcs || ShowCncs)
     {
         <section class="kpi-row">
             <div class="kpi">
-                <div class="kpi-label">PLC 總數</div>
+                <div class="kpi-label">@PlcKind 總數</div>
                 <div class="kpi-value">@_plcList.Count</div>
                 <div class="kpi-note">@(_brokerFilter.Length > 0 ? "依目前選擇的 MQTT 連線" : "所有 MQTT 連線")</div>
             </div>
-            <div class="kpi">
-                <div class="kpi-label"><span class="dot good"></span>RUN</div>
-                <div class="kpi-value">@_plcRunning</div>
-                <div class="kpi-note">@Percent(_plcRunning, _plcList.Count)</div>
-            </div>
-            <div class="kpi">
-                <div class="kpi-label"><span class="dot idle"></span>STOP</div>
-                <div class="kpi-value">@(_plcList.Count - _plcRunning)</div>
-                <div class="kpi-note">@Percent(_plcList.Count - _plcRunning, _plcList.Count)</div>
-            </div>
-            <div class="kpi">
-                <div class="kpi-label">點位總數</div>
-                <div class="kpi-value">@_plcList.Sum(p => p.Values.Count)</div>
-                <div class="kpi-note">所有 PLC 合計</div>
-            </div>
+            @if (ShowCncs)
+            {
+                <div class="kpi">
+                    <div class="kpi-label"><span class="dot good"></span>加工中</div>
+                    <div class="kpi-value">@CncCount(CncState.Machining)</div>
+                    <div class="kpi-note">@Percent(CncCount(CncState.Machining), _cncs.Count)</div>
+                </div>
+                <div class="kpi">
+                    <div class="kpi-label"><span class="dot idle"></span>待機 / 進給保持</div>
+                    <div class="kpi-value">@CncCount(CncState.Idle, CncState.FeedHold)</div>
+                    <div class="kpi-note">@Percent(CncCount(CncState.Idle, CncState.FeedHold), _cncs.Count)</div>
+                </div>
+                <div class="kpi @(CncCount(CncState.Alarm, CncState.EmergencyStop) > 0 ? "alert" : null)">
+                    <div class="kpi-label">警報 / 緊急停止</div>
+                    <div class="kpi-value">@CncCount(CncState.Alarm, CncState.EmergencyStop)</div>
+                    <div class="kpi-note">@Percent(CncCount(CncState.Alarm, CncState.EmergencyStop), _cncs.Count)</div>
+                </div>
+            }
+            else
+            {
+                <div class="kpi">
+                    <div class="kpi-label"><span class="dot good"></span>RUN</div>
+                    <div class="kpi-value">@_plcRunning</div>
+                    <div class="kpi-note">@Percent(_plcRunning, _plcList.Count)</div>
+                </div>
+                <div class="kpi">
+                    <div class="kpi-label"><span class="dot idle"></span>STOP</div>
+                    <div class="kpi-value">@(_plcList.Count - _plcRunning)</div>
+                    <div class="kpi-note">@Percent(_plcList.Count - _plcRunning, _plcList.Count)</div>
+                </div>
+                <div class="kpi">
+                    <div class="kpi-label">點位總數</div>
+                    <div class="kpi-value">@_plcList.Sum(p => p.Values.Count)</div>
+                    <div class="kpi-note">所有 PLC 合計</div>
+                </div>
+            }
             <div class="kpi @(_plcErrors > 0 ? "alert" : null)">
                 <div class="kpi-label">
                     @if (_plcErrors > 0) { <span class="alert-icon">⚠</span> }
                     發送異常
                 </div>
                 <div class="kpi-value">@_plcErrors</div>
-                <div class="kpi-note">@(_plcErrors > 0 ? "最近一次發送失敗的 PLC 數" : "全部正常")</div>
+                <div class="kpi-note">@(_plcErrors > 0 ? "最近一次發送失敗的台數" : "全部正常")</div>
             </div>
         </section>
 
@@ -248,8 +273,8 @@
         @if (_plcList.Count == 0)
         {
             <div class="dash-empty">
-                @if (_brokerFilter.Length > 0) { <text>此 MQTT 連線沒有 PLC。</text> }
-                else { <text>尚未新增任何 PLC，請先到 <NavLink href="plcs">PLC</NavLink> 頁新增。</text> }
+                @if (_brokerFilter.Length > 0) { <text>此 MQTT 連線沒有 @PlcKind。</text> }
+                else { <text>尚未新增任何 @PlcKind，請先到 <NavLink href="@(ShowCncs ? "cncs" : "plcs")">@PlcKind</NavLink> 頁新增。</text> }
             </div>
         }
         else
@@ -294,7 +319,7 @@
                             }
                             @if (plc.Values.Count > MaxCardTags)
                             {
-                                <div class="wide"><dt>另有 @(plc.Values.Count - MaxCardTags) 個點位，請到 PLC 頁查看</dt></div>
+                                <div class="wide"><dt>另有 @(plc.Values.Count - MaxCardTags) 個點位，請到 @PlcKind 頁查看</dt></div>
                             }
                             <div class="wide"><dt>最近更新</dt><dd>@Ago(plc.LastPublishedAt)</dd></div>
                         </dl>
@@ -415,6 +440,7 @@
     /// <summary>ITRI 頁籤；網址沒有 tab 時（首頁 /）也顯示 ITRI</summary>
     private const string ItriTab = "itri";
     private const string MetersTab = "power-analyzers";
+    private const string CncsTab = "cncs";
     private const string PlcsTab = "plcs";
 
     /// <summary>每張 PLC 卡片最多顯示的點位數，避免點位很多時卡片過長</summary>
@@ -427,12 +453,15 @@
     [SupplyParameterFromQuery] private string? Tab { get; set; }
 
     private bool ShowMeters => Tab is MetersTab or LegacyMetersTab;
+    private bool ShowCncs => Tab == CncsTab;
     private bool ShowPlcs => Tab == PlcsTab;
-    private bool ShowItri => !ShowMeters && !ShowPlcs;
+    private bool ShowItri => !ShowMeters && !ShowCncs && !ShowPlcs;
+    private string PlcKind => ShowCncs ? "CNC" : "PLC";
 
     private IReadOnlyList<DeviceSnapshot> _devices = [];
     private IReadOnlyList<EnergyMeterSnapshot> _meters = []; // 已依 MQTT 連線篩選
-    private IReadOnlyList<PlcSnapshot> _plcList = [];     // 已依 MQTT 連線篩選
+    private IReadOnlyList<PlcSnapshot> _cncs = [], _plcOnly = []; // 已依 MQTT 連線篩選
+    private IReadOnlyList<PlcSnapshot> _plcList = []; // 目前頁籤（CNC 或 PLC）要顯示的
     private IReadOnlyList<BrokerSnapshot> _brokers = [];
     private DateTimeOffset _now = DateTimeOffset.UtcNow;
     private string _filter = DeviceStatusFilter.All;
@@ -488,9 +517,12 @@
         // 反接的功率為負值，取絕對值才是實際用電；停止發送的讀值已過時，不列入
         _meterWatts = _meters.Where(meter => meter.PublishEnabled).Sum(meter => Math.Abs(meter.LastData?.PowerConsumption ?? 0));
 
-        _plcList = Plcs.GetAll().Where(plc => MatchesBroker(plc.Settings.BrokerId)).ToList();
+        var plcs = Plcs.GetAll().Where(plc => MatchesBroker(plc.Settings.BrokerId)).ToList();
+        _cncs = plcs.Where(plc => plc.Settings.IsCnc).ToList();
+        _plcOnly = plcs.Where(plc => !plc.Settings.IsCnc).ToList();
+        _plcList = ShowCncs ? _cncs : _plcOnly;
         _plcRunning = _plcList.Count(plc => plc.Running);
-        _plcErrors = _plcList.Count(plc => plc.LastError is not null);
+        _plcErrors = ErrorCount(_plcList);
     }
 
     private bool Matches(DeviceSnapshot d) => DeviceStatusFilter.Matches(d, _filter) && MatchesBroker(d);
@@ -498,6 +530,10 @@
     private bool MatchesBroker(DeviceSnapshot d) => MatchesBroker(d.BrokerId);
 
     private bool MatchesBroker(Guid brokerId) => _brokerFilter.Length == 0 || brokerId.ToString() == _brokerFilter;
+
+    private static int ErrorCount(IReadOnlyList<PlcSnapshot> plcs) => plcs.Count(plc => plc.LastError is not null);
+
+    private int CncCount(params CncState[] states) => _cncs.Count(cnc => cnc.CncState is { } state && states.Contains(state));
 
     private int MeterCount(LoadState state) => _meters.Count(meter => meter.State == state);
 

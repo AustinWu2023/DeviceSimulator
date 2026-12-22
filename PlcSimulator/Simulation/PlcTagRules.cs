@@ -17,6 +17,10 @@ public static partial class PlcTagRules
     [GeneratedRegex(@"^[XYFGREATKCDMN][0-9]{1,5}(?<bit>\.[0-7])?$")]
     private static partial Regex PmcAddress();
 
+    // S7 位址，開頭的 % 可省略：I / Q / M 或 DBn.DB，加上寬度（X 位元、B 位元組、W 字、D 雙字）與位元組編號，位元再加上 0～7
+    [GeneratedRegex(@"^%?(?:[IQM]|DB[1-9][0-9]{0,4}\.DBX)[0-9]{1,5}(?<bit>\.[0-7])$|^%?(?:[IQM]|DB[1-9][0-9]{0,4}\.DB)(?<size>[BWD])[0-9]{1,5}$")]
+    private static partial Regex S7Address();
+
     /// <summary>此型別可以使用的變化方式，不含連動（連動的型別由 CNC 資料決定）</summary>
     public static IReadOnlyList<PlcTagMode> ModesOf(PlcDataType type) => type switch
     {
@@ -47,15 +51,7 @@ public static partial class PlcTagRules
         var label = $"點位「{tag.Name}」";
         if (tag.Address.Length > MaxAddressLength) return $"{label}的位址不可超過 {MaxAddressLength} 個字";
         if (!Enum.IsDefined(tag.DataType)) return $"{label}的型別不正確";
-        if (category == PlcCategory.Fanuc && tag.Address.Length > 0)
-        {
-            if (PmcAddress().Match(tag.Address) is not { Success: true } match)
-                return $"{label}的位址「{tag.Address}」不是 PMC 位址，例：F0.7、R100.0、D100";
-            if (match.Groups["bit"].Success != (tag.DataType == PlcDataType.Bool))
-                return tag.DataType == PlcDataType.Bool
-                    ? $"{label}是 Bool，位址要指定位元 0～7，例：{tag.Address}.0"
-                    : $"{label}不是 Bool，位址不可指定位元";
-        }
+        if (tag.Address.Length > 0 && GetAddressError(tag, category) is { } addressError) return label + addressError;
         if (tag.Mode == PlcTagMode.Linked)
         {
             if (CncProfile.Of(category) is null) return $"{label}不能使用連動，只有 {CncProfile.SupportedNames} 可以使用";
@@ -76,6 +72,36 @@ public static partial class PlcTagRules
         if (Parse(tag.DataType, tag.InitialValue) is not { } value) return $"{label}的值不符合型別 {tag.DataType}";
         if (tag.Mode == PlcTagMode.Increment && !IsInRange(tag, value)) return $"{label}的起始值需在上下限之間";
         return null;
+    }
+
+    /// <summary>檢查有固定格式的位址，合法或不需要檢查時回傳 null</summary>
+    private static string? GetAddressError(PlcTag tag, PlcCategory category)
+    {
+        var isBool = tag.DataType == PlcDataType.Bool;
+        switch (category)
+        {
+            case PlcCategory.Fanuc:
+                if (PmcAddress().Match(tag.Address) is not { Success: true } pmc)
+                    return $"的位址「{tag.Address}」不是 PMC 位址，例：F0.7、R100.0、D100";
+                if (pmc.Groups["bit"].Success == isBool) return null;
+                return isBool ? $"是 Bool，位址要指定位元 0～7，例：{tag.Address}.0" : "不是 Bool，位址不可指定位元";
+
+            case PlcCategory.S7:
+                if (S7Address().Match(tag.Address) is not { Success: true } s7)
+                    return $"的位址「{tag.Address}」不是 S7 位址，例：M0.0、MW20、DB1.DBX0.0、DB1.DBW2";
+                var size = s7.Groups["bit"].Success ? "X" : s7.Groups["size"].Value;
+                var (expected, example) = tag.DataType switch
+                {
+                    PlcDataType.Bool => ("X", "M0.0、DB1.DBX0.0"),
+                    PlcDataType.Int16 => ("W", "MW20、DB1.DBW2"),
+                    PlcDataType.String => ("B", "DB1.DBB10"),
+                    _ => ("D", "MD20、DB1.DBD4")
+                };
+                return size == expected ? null : $"的型別 {tag.DataType} 與位址「{tag.Address}」的寬度不符，例：{example}";
+
+            default:
+                return null;
+        }
     }
 
     /// <summary>新增點位時的值，不適用於連動點位（由 <see cref="CncMachine.ValueOf"/> 取得）</summary>

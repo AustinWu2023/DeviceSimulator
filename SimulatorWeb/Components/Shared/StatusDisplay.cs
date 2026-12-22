@@ -61,6 +61,8 @@ public static class StatusDisplay
     {
         PlcCategory.Fanuc => "FANUC",
         PlcCategory.Mazak => "Mazak",
+        PlcCategory.Sinumerik => "SINUMERIK",
+        PlcCategory.S7 => "SIMATIC S7",
         _ => "通用"
     };
 
@@ -96,6 +98,9 @@ public static class StatusDisplay
         CncSignal.PartCount => "加工件數",
         CncSignal.CycleTime => "循環時間",
         CncSignal.OperationTime => "累計加工時間",
+        CncSignal.ProgramStatus => "程式狀態代號（2 停止、3 執行中、5 中止）",
+        CncSignal.ChannelStatus => "通道狀態代號（0 重置、1 執行中、2 中斷）",
+        CncSignal.ChannelAlarm => "通道警報代號（0 無、2 有）",
         CncSignal.AlarmType => "警報類別",
         CncSignal.AlarmNumber => "警報號碼",
         CncSignal.AlarmMessage => "警報訊息",
