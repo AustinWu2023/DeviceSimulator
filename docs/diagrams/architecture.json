@@ -17,7 +17,7 @@
       "label": "使用者",
       "sublabel": "瀏覽器 / HTTP",
       "pos": [
-        455,
+        420,
         40
       ],
       "size": [
@@ -31,11 +31,25 @@
       "label": "SimulatorWeb",
       "sublabel": "畫面 / REST API",
       "pos": [
-        455,
+        420,
         160
       ],
       "size": [
         160,
+        64
+      ]
+    },
+    {
+      "id": "devfile",
+      "type": "database",
+      "label": "data/devices/",
+      "sublabel": "每台設備一個檔",
+      "pos": [
+        40,
+        310
+      ],
+      "size": [
+        150,
         64
       ]
     },
@@ -45,7 +59,63 @@
       "label": "DeviceManager",
       "sublabel": "ITRI 設備 × N",
       "pos": [
-        40,
+        250,
+        310
+      ],
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "lm",
+      "type": "backend",
+      "label": "EnergyMeterManager",
+      "sublabel": "電流環 × N",
+      "pos": [
+        590,
+        310
+      ],
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "loopfile",
+      "type": "database",
+      "label": "current-loops.json",
+      "sublabel": "全部電流環",
+      "pos": [
+        810,
+        310
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "pm",
+      "type": "backend",
+      "label": "PlcManager",
+      "sublabel": "PLC × N",
+      "pos": [
+        1020,
+        310
+      ],
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "plcfile",
+      "type": "database",
+      "label": "plcs.json",
+      "sublabel": "全部 PLC",
+      "pos": [
+        1240,
         310
       ],
       "size": [
@@ -60,21 +130,7 @@
       "sublabel": "每 200ms 檢查",
       "pos": [
         250,
-        310
-      ],
-      "size": [
-        145,
-        64
-      ]
-    },
-    {
-      "id": "bm",
-      "type": "messagebus",
-      "label": "MqttBrokerManager",
-      "sublabel": "共用 MQTT 連線",
-      "pos": [
-        455,
-        310
+        460
       ],
       "size": [
         160,
@@ -87,8 +143,8 @@
       "label": "EnergyMeterPublishWorker",
       "sublabel": "每 200ms 檢查",
       "pos": [
-        675,
-        310
+        575,
+        460
       ],
       "size": [
         190,
@@ -96,30 +152,30 @@
       ]
     },
     {
-      "id": "lm",
+      "id": "pworker",
       "type": "backend",
-      "label": "EnergyMeterManager",
-      "sublabel": "電流環 × N",
+      "label": "PlcPublishWorker",
+      "sublabel": "每 200ms 檢查",
       "pos": [
-        925,
-        310
+        1020,
+        460
       ],
       "size": [
-        150,
+        160,
         64
       ]
     },
     {
-      "id": "devfile",
-      "type": "database",
-      "label": "data/devices/",
-      "sublabel": "每台設備一個檔",
+      "id": "bm",
+      "type": "messagebus",
+      "label": "MqttBrokerManager",
+      "sublabel": "共用 MQTT 連線",
       "pos": [
-        40,
-        460
+        420,
+        610
       ],
       "size": [
-        150,
+        160,
         64
       ]
     },
@@ -129,8 +185,8 @@
       "label": "brokers.json",
       "sublabel": "自行新增的連線",
       "pos": [
-        370,
-        460
+        330,
+        760
       ],
       "size": [
         140,
@@ -143,25 +199,11 @@
       "label": "MQTT Broker × N",
       "sublabel": "下游由此接收",
       "pos": [
-        560,
-        460
+        530,
+        760
       ],
       "size": [
         140,
-        64
-      ]
-    },
-    {
-      "id": "loopfile",
-      "type": "database",
-      "label": "current-loops.json",
-      "sublabel": "全部電流環",
-      "pos": [
-        925,
-        460
-      ],
-      "size": [
-        150,
         64
       ]
     }
@@ -189,11 +231,19 @@
       "label": "連線管理"
     },
     {
+      "id": "web-pm",
+      "from": "web",
+      "to": "pm",
+      "label": "PLC、點位",
+      "fromSide": "right",
+      "toSide": "top"
+    },
+    {
       "id": "web-lm",
       "from": "web",
       "to": "lm",
       "label": "電流環、用電狀態",
-      "fromSide": "right",
+      "fromSide": "bottom",
       "toSide": "top"
     },
     {
@@ -209,23 +259,54 @@
       "label": "取出"
     },
     {
+      "id": "pworker-pm",
+      "from": "pworker",
+      "to": "pm",
+      "label": "取出"
+    },
+    {
       "id": "worker-bm",
       "from": "worker",
       "to": "bm",
       "label": "發送",
-      "variant": "emphasis"
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "left"
     },
     {
       "id": "lworker-bm",
       "from": "lworker",
       "to": "bm",
       "label": "發送",
-      "variant": "emphasis"
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "right"
+    },
+    {
+      "id": "pworker-bm",
+      "from": "pworker",
+      "to": "bm",
+      "label": "發送",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "right"
     },
     {
       "id": "dm-file",
       "from": "dm",
       "to": "devfile",
+      "label": "存檔"
+    },
+    {
+      "id": "lm-file",
+      "from": "lm",
+      "to": "loopfile",
+      "label": "存檔"
+    },
+    {
+      "id": "pm-file",
+      "from": "pm",
+      "to": "plcfile",
       "label": "存檔"
     },
     {
@@ -244,12 +325,6 @@
       "variant": "emphasis",
       "fromSide": "bottom",
       "toSide": "top"
-    },
-    {
-      "id": "lm-file",
-      "from": "lm",
-      "to": "loopfile",
-      "label": "存檔"
     }
   ]
 }

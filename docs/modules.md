@@ -20,9 +20,7 @@
 
 各模組**互不相依**，只共用 `MqttBrokerManagement`（MQTT 連線），再由 `SimulatorWeb` 組合成同一個網站：
 
-圖中尚未畫出 PLC，它的接法與另外兩個模組相同。
-
-![模組關係：SimulatorWeb 註冊並操作 ItriCncSimulator 與 EnergyMeterSimulator，兩者都透過共用的 MqttBrokerManagement 發送到 MQTT Broker；新模組以相同方式接上](images/modules.png)
+![模組關係：SimulatorWeb 註冊並操作 ItriCncSimulator、EnergyMeterSimulator 與 PlcSimulator，三者都透過共用的 MqttBrokerManagement 發送到 MQTT Broker；新模組以相同方式接上](images/modules.png)
 
 ## 我要改哪裡
 
