@@ -99,6 +99,7 @@ dotnet test DeviceSimulator.sln
   - PLC 與點位的設定驗證、MQTT 訊息格式
   - 固定、遞增、隨機、切換的變化與上下限
   - RUN / STOP、停止發送、發送排程
+  - FANUC：PMC 位址格式、加工循環、各加工狀態的連動訊號、存檔與還原
   - 編輯與重啟後保留點位的值、存檔中有壞資料時只略過該台
 
 ## CI

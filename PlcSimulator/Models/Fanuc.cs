@@ -1,0 +1,117 @@
+namespace PlcSimulator.Models;
+
+/// <summary>PLC 的類別，新增後不可變更</summary>
+public enum PlcCategory
+{
+    /// <summary>通用：不限廠牌，不檢查位址格式</summary>
+    Generic,
+
+    /// <summary>FANUC：檢查 PMC 位址格式，點位可以連動內建的 CNC 加工循環</summary>
+    Fanuc
+}
+
+/// <summary>FANUC CNC 的加工狀態</summary>
+public enum FanucState
+{
+    /// <summary>待機（重置狀態）：回到原點，主軸停止</summary>
+    Idle,
+
+    /// <summary>加工中：重複執行加工循環</summary>
+    Machining,
+
+    /// <summary>進給保持：各軸停在目前位置，主軸繼續旋轉</summary>
+    FeedHold,
+
+    /// <summary>警報：各軸停在目前位置，主軸停止</summary>
+    Alarm,
+
+    /// <summary>緊急停止：各軸停在目前位置，主軸與伺服停止</summary>
+    EmergencyStop
+}
+
+/// <summary>可以連動的 CNC 資料，型別見 <see cref="PlcSimulator.Simulation.FanucCnc.TypeOf"/></summary>
+public enum FanucSignal
+{
+    /// <summary>自動運轉中（OP）：進給保持與加工中發生警報時仍為 true，重置後才是 false</summary>
+    AutoOperation,
+
+    /// <summary>循環啟動中（STL）</summary>
+    CycleStart,
+
+    /// <summary>進給保持中（SPL）</summary>
+    FeedHold,
+
+    /// <summary>伺服準備完成（SA）</summary>
+    ServoReady,
+
+    /// <summary>警報中（AL）</summary>
+    Alarm,
+
+    /// <summary>緊急停止（*ESP），負邏輯：true 為正常</summary>
+    EmergencyStop,
+
+    /// <summary>運轉狀態文字，與 CNC 畫面相同：STRT、HOLD、STOP、****（重置）、EMG</summary>
+    RunStatus,
+
+    /// <summary>加工程式名稱</summary>
+    ProgramName,
+
+    /// <summary>刀具編號</summary>
+    ToolNumber,
+
+    /// <summary>主軸實際轉速（rpm）</summary>
+    SpindleSpeed,
+
+    /// <summary>主軸負載（%）</summary>
+    SpindleLoad,
+
+    /// <summary>實際進給速度（mm/min）</summary>
+    FeedRate,
+
+    /// <summary>X 軸絕對座標（mm）</summary>
+    AbsoluteX,
+
+    /// <summary>Y 軸絕對座標（mm）</summary>
+    AbsoluteY,
+
+    /// <summary>Z 軸絕對座標（mm）</summary>
+    AbsoluteZ,
+
+    /// <summary>X 軸機械座標（mm）</summary>
+    MachineX,
+
+    /// <summary>Y 軸機械座標（mm）</summary>
+    MachineY,
+
+    /// <summary>Z 軸機械座標（mm）</summary>
+    MachineZ,
+
+    /// <summary>加工件數，每完成一個循環加 1</summary>
+    PartCount,
+
+    /// <summary>本次循環已加工的時間（秒）</summary>
+    CycleTime,
+
+    /// <summary>累計加工時間（秒）</summary>
+    OperationTime,
+
+    /// <summary>警報號碼，沒有警報時為 0</summary>
+    AlarmNumber,
+
+    /// <summary>警報訊息，沒有警報時為空字串</summary>
+    AlarmMessage
+}
+
+/// <summary>FANUC CNC 狀態的存檔格式。新增欄位時要給預設值，讓舊的存檔仍能讀取</summary>
+public sealed class FanucCncDefinition
+{
+    public FanucState State { get; set; } = FanucState.Machining;
+
+    /// <summary>目前循環已執行的秒數</summary>
+    public double CycleSeconds { get; set; }
+
+    /// <summary>累計加工秒數</summary>
+    public double OperationSeconds { get; set; }
+
+    public int PartCount { get; set; }
+}

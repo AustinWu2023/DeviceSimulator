@@ -97,6 +97,7 @@
 | PUT | `/api/plcs/{id}` | 編輯 PLC（不帶的欄位維持原值；`tags` 有帶時會**整組取代**） |
 | DELETE | `/api/plcs/{id}` | 刪除 PLC，回 204 |
 | POST | `/api/plcs/{id}/run`、`/stop` | 切換為 RUN、STOP（STOP 時點位的值不再變化，仍持續發送） |
+| POST | `/api/plcs/{id}/cnc-state` | 切換 FANUC 的加工狀態，body 為 `{"state":"Alarm"}`；可用 `Idle` 待機、`Machining` 加工中、`FeedHold` 進給保持、`Alarm` 警報、`EmergencyStop` 緊急停止。不是 FANUC 時回 400 |
 | POST | `/api/plcs/{id}/disable`、`/enable` | 停止、開啟發送（模擬通訊中斷；RUN 中的點位仍會繼續變化） |
 
 新增 / 編輯的欄位（全部可省略）：
@@ -104,24 +105,50 @@
 | 欄位 | 說明 |
 |---|---|
 | `name` | PLC 名稱；新增時留空會自動命名為 `plc-xx` |
+| `category` | 類別：`Generic` 通用（預設）、`Fanuc`；新增後不可變更 |
 | `brokerId` | MQTT 連線 Id，不帶則使用預設連線 |
 | `topicPrefix` | Topic 前綴；新增時不帶則由連線的預設前綴推算：在後面加上 `/plc` |
 | `intervalSeconds` | 發送間隔（秒），1～3600，預設 1；點位的值也是每個間隔變化一次 |
-| `tags` | 點位清單，1～200 個；新增時不帶則使用 4 個範例點位 |
+| `tags` | 點位清單，1～200 個；新增時不帶則使用該類別的範例點位（通用 4 個、FANUC 23 個） |
 
 `tags` 每個點位的欄位：
 
 | 欄位 | 說明 |
 |---|---|
 | `name` | 必填，同一台 PLC 內不可重複 |
-| `address` | 位址，可省略，有填時不可重複。只是標示，不檢查廠牌格式（例：`D100`、`DB1.DBW0`） |
+| `address` | 位址，可省略，有填時不可重複。通用只是標示，不檢查格式（例：`D100`、`DB1.DBW0`）；FANUC 須為 PMC 位址，`Bool` 要指定位元（例：`F0.7`），其他型別不可指定（例：`D100`） |
 | `dataType` | `Bool`、`Int16`（預設）、`Int32`、`Real`、`String` |
-| `mode` | `Fixed` 固定（預設）、`Increment` 遞增、`Random` 隨機、`Toggle` 切換。`Bool` 可用固定、切換、隨機；數值可用固定、遞增、隨機；`String` 只能固定 |
+| `mode` | `Fixed` 固定（預設）、`Increment` 遞增、`Random` 隨機、`Toggle` 切換、`Linked` 連動 CNC 資料（僅 FANUC）。`Bool` 可用固定、切換、隨機；數值可用固定、遞增、隨機；`String` 只能固定 |
 | `initialValue` | 固定值或起始值，**一律用字串**，例：`"100"`、`"true"`；隨機時不使用 |
 | `min`、`max` | 數值遞增與隨機的上下限（包含），預設 0、100 |
 | `step` | 遞增量，預設 1，可為負數；超出上下限時從另一端重新開始 |
+| `signal` | 連動的 CNC 資料，`mode` 為 `Linked` 時必填；`dataType` 由它決定，不需要帶 |
 
-編輯時，型別、變化方式與 `initialValue` 都沒變，且目前的值仍在上下限內的點位會保留目前的值，其他點位從起始值重新開始。
+`signal` 可用的值：
+
+| `signal` | 型別 | 說明 |
+|---|---|---|
+| `AutoOperation` | Bool | 自動運轉中（OP），進給保持與加工中發生警報時仍為 true |
+| `CycleStart` | Bool | 循環啟動中（STL） |
+| `FeedHold` | Bool | 進給保持中（SPL） |
+| `ServoReady` | Bool | 伺服準備完成（SA） |
+| `Alarm` | Bool | 警報中（AL） |
+| `EmergencyStop` | Bool | 緊急停止（\*ESP），負邏輯：true 為正常 |
+| `RunStatus` | String | 運轉狀態：STRT、HOLD、STOP、`****`（重置）、EMG |
+| `ProgramName` | String | 加工程式名稱，固定為 `O1001` |
+| `ToolNumber` | Int32 | 刀具編號 |
+| `SpindleSpeed` | Int16 | 主軸實際轉速（rpm） |
+| `SpindleLoad` | Real | 主軸負載（%） |
+| `FeedRate` | Real | 實際進給速度（mm/min） |
+| `AbsoluteX`、`AbsoluteY`、`AbsoluteZ` | Real | 絕對座標（mm） |
+| `MachineX`、`MachineY`、`MachineZ` | Real | 機械座標（mm） |
+| `PartCount` | Int32 | 加工件數 |
+| `CycleTime` | Int32 | 本次循環已加工秒數 |
+| `OperationTime` | Int32 | 累計加工秒數 |
+| `AlarmNumber` | Int16 | 警報號碼，沒有警報時為 0 |
+| `AlarmMessage` | String | 警報訊息，沒有警報時為空字串 |
+
+編輯時，型別、變化方式與 `initialValue` 都沒變，且目前的值仍在上下限內的點位會保留目前的值，其他點位從起始值重新開始。連動的點位一律為 CNC 目前的值，編輯不會中斷加工循環。
 
 ### MQTT 連線
 
@@ -254,7 +281,7 @@ mosquitto_sub -h <host> -p 1883 -u <帳號> -P <密碼> -t 'factory/line1/CNC-07
 
 ### PLC
 
-每台 PLC 每次發送一則 JSON，包含所有點位，Topic 為 `{Topic 前綴}/{PLC 名稱}`，例：`factory/line1/plc/plc-01`。這是本專案自訂的格式，不是特定廠牌或閘道器的格式。
+每台 PLC 每次發送一則 JSON，包含所有點位，Topic 為 `{Topic 前綴}/{PLC 名稱}`，例：`factory/line1/plc/plc-01`。這是本專案自訂的格式，不是特定廠牌或閘道器的格式；FANUC 類別也使用相同格式。
 
 ```json
 {"ts":"2026-12-22T04:30:00.1234567+00:00","running":true,"tags":[{"name":"Ready","address":"M0","value":true},{"name":"Count","address":"D100","value":128},{"name":"Temperature","value":25.37}]}

@@ -59,7 +59,7 @@ public sealed class CreatePlcEndpoint(PlcManager plcs, MqttBrokerManager brokers
         Summary(s =>
         {
             s.Summary = "新增 PLC";
-            s.Description = "新增後立即以 RUN 狀態開始依間隔發送。不帶 tags 時使用範例點位。";
+            s.Description = "新增後立即以 RUN 狀態開始依間隔發送。不帶 tags 時使用該類別的範例點位；category 為 Fanuc 時範例點位包含主軸、進給、座標等 CNC 資料。";
             s.ExampleRequest = new CreatePlcRequest
             {
                 Name = "plc-01",
@@ -79,7 +79,8 @@ public sealed class CreatePlcEndpoint(PlcManager plcs, MqttBrokerManager brokers
     {
         var brokerId = req.BrokerId ?? MqttBrokerManager.DefaultBrokerId;
         var defaults = new PlcSettings("", PlcManager.DefaultPrefix(brokers.Get(brokerId)?.DefaultTopicPrefix),
-            brokerId, options.Value.IntervalMs, PlcManager.DefaultTags);
+            brokerId, options.Value.IntervalMs,
+            PlcManager.DefaultTagsOf(req.Category ?? PlcCategory.Generic));
 
         var result = plcs.Add(req.ApplyTo(defaults));
         if (result.Error is not null) ThrowError(result.Error);
@@ -130,6 +131,34 @@ public sealed class DeletePlcEndpoint(PlcManager plcs) : Endpoint<PlcIdRequest>
     {
         if (plcs.Remove(req.Id)) await Send.NoContentAsync(ct);
         else await Send.NotFoundAsync(ct);
+    }
+}
+
+public sealed class SetCncStateEndpoint(PlcManager plcs) : Endpoint<SetCncStateRequest, PlcResponse>
+{
+    public override void Configure()
+    {
+        Post("/{id:guid}/cnc-state");
+        Group<PlcsGroup>();
+        Summary(s =>
+        {
+            s.Summary = "切換 FANUC 的加工狀態";
+            s.Description = "所有連動的點位一起改變，並立即發送一次。不是 FANUC 的 PLC 回 400。";
+            s.ExampleRequest = new SetCncStateRequest { State = FanucState.Alarm };
+        });
+    }
+
+    public override async Task HandleAsync(SetCncStateRequest req, CancellationToken ct)
+    {
+        if (req.State is not { } state)
+        {
+            ThrowError("請指定 state");
+            return;
+        }
+        var result = plcs.SetCncState(req.Id, state);
+        if (result.NotFound) await Send.NotFoundAsync(ct);
+        else if (result.Error is not null) ThrowError(result.Error);
+        else await Send.OkAsync(PlcResponse.From(result.Plc!), ct);
     }
 }
 

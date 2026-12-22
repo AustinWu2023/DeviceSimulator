@@ -1,10 +1,11 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using PlcSimulator.Models;
 
 namespace PlcSimulator.Simulation;
 
 /// <summary>點位的規則：設定驗證、起始值與每次的變化。數值一律用 decimal 計算，避免 0.1 累加出現誤差</summary>
-public static class PlcTagRules
+public static partial class PlcTagRules
 {
     public const int MaxNameLength = 100;
     public const int MaxAddressLength = 50;
@@ -12,7 +13,11 @@ public static class PlcTagRules
     public const decimal MaxReal = 1_000_000_000_000m;
     private const int RandomDecimals = 2;
 
-    /// <summary>此型別可以使用的變化方式</summary>
+    // PMC 位址：代號 + 位元組編號，可加上位元 0～7，例：F0.7、R100.0、D100
+    [GeneratedRegex(@"^[XYFGREATKCDMN][0-9]{1,5}(?<bit>\.[0-7])?$")]
+    private static partial Regex PmcAddress();
+
+    /// <summary>此型別可以使用的變化方式，不含連動（連動的型別由 CNC 資料決定）</summary>
     public static IReadOnlyList<PlcTagMode> ModesOf(PlcDataType type) => type switch
     {
         PlcDataType.Bool => [PlcTagMode.Fixed, PlcTagMode.Toggle, PlcTagMode.Random],
@@ -24,21 +29,38 @@ public static class PlcTagRules
     public static bool UsesRange(this PlcTag tag) =>
         IsNumeric(tag.DataType) && (tag.Mode is PlcTagMode.Increment or PlcTagMode.Random);
 
+    /// <summary>名稱與位址去除前後空白；連動點位的型別改為 CNC 資料的型別，其他點位清除 Signal</summary>
     public static PlcTag Normalized(this PlcTag tag) => tag with
     {
+        DataType = tag is { Mode: PlcTagMode.Linked, Signal: { } s } && Enum.IsDefined(s) ? FanucCnc.TypeOf(s) : tag.DataType,
+        Signal = tag.Mode == PlcTagMode.Linked ? tag.Signal : null,
         Name = (tag.Name ?? "").Trim(),
         Address = (tag.Address ?? "").Trim(),
         InitialValue = tag.DataType == PlcDataType.String ? tag.InitialValue ?? "" : (tag.InitialValue ?? "").Trim()
     };
 
     /// <summary>檢查正規化後的設定，合法時回傳 null</summary>
-    public static string? GetValidationError(PlcTag tag)
+    public static string? GetValidationError(PlcTag tag, PlcCategory category = PlcCategory.Generic)
     {
         if (tag.Name.Length == 0) return "請輸入點位名稱";
         if (tag.Name.Length > MaxNameLength) return $"點位名稱不可超過 {MaxNameLength} 個字";
         var label = $"點位「{tag.Name}」";
         if (tag.Address.Length > MaxAddressLength) return $"{label}的位址不可超過 {MaxAddressLength} 個字";
         if (!Enum.IsDefined(tag.DataType)) return $"{label}的型別不正確";
+        if (category == PlcCategory.Fanuc && tag.Address.Length > 0)
+        {
+            if (PmcAddress().Match(tag.Address) is not { Success: true } match)
+                return $"{label}的位址「{tag.Address}」不是 PMC 位址，例：F0.7、R100.0、D100";
+            if (match.Groups["bit"].Success != (tag.DataType == PlcDataType.Bool))
+                return tag.DataType == PlcDataType.Bool
+                    ? $"{label}是 Bool，位址要指定位元 0～7，例：{tag.Address}.0"
+                    : $"{label}不是 Bool，位址不可指定位元";
+        }
+        if (tag.Mode == PlcTagMode.Linked)
+        {
+            if (category != PlcCategory.Fanuc) return $"{label}不能使用連動，只有 FANUC 可以使用";
+            return tag.Signal is { } signal && Enum.IsDefined(signal) ? null : $"{label}請選擇要連動的 CNC 資料";
+        }
         if (!ModesOf(tag.DataType).Contains(tag.Mode)) return $"{label}的型別 {tag.DataType} 不能使用此變化方式";
 
         if (tag.UsesRange())
@@ -56,7 +78,7 @@ public static class PlcTagRules
         return null;
     }
 
-    /// <summary>新增點位時的值</summary>
+    /// <summary>新增點位時的值，不適用於連動點位（由 <see cref="FanucCnc.ValueOf"/> 取得）</summary>
     public static object Initial(PlcTag tag) =>
         tag.Mode == PlcTagMode.Random ? Draw(tag) : Parse(tag.DataType, tag.InitialValue)!;
 

@@ -157,6 +157,8 @@ td .badge.alarm { margin-top: 4px; }
 .tag-editor .tag-address { min-width: 80px; }
 .tag-editor .tag-number { min-width: 84px; }
 .tag-editor select { min-width: 84px; }
+.tag-editor .tag-signal { min-width: 150px; }
+.cnc-state { display: block; margin-top: 4px; padding: 2px 6px; font-size: .8rem; }
 
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes pop-in { from { opacity: 0; transform: translate(-50%, -48%) scale(.98); } }

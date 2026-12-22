@@ -1,0 +1,236 @@
+using PlcSimulator.Models;
+using PlcSimulator.Simulation;
+
+namespace PlcSimulator.Tests;
+
+public class FanucTests
+{
+    private static readonly DateTimeOffset T0 = new(2026, 1, 1, 8, 0, 0, TimeSpan.Zero);
+
+    private static PlcSettings Settings(params PlcTag[] tags) =>
+        new("cnc-01", "factory/plc", Guid.Empty, 1000, tags, PlcCategory.Fanuc);
+
+    private static Plc NewFanuc() => Plc.Create(Settings([.. PlcManager.FanucTags]), T0);
+
+    private static object Value(Plc plc, string name) => plc.CurrentValues.Single(v => v.Name == name).Value;
+
+    private static decimal Number(Plc plc, string name) => (decimal)Value(plc, name);
+
+    /// <summary>從 T0 之後的第 from 秒執行到第 to 秒</summary>
+    private static void Run(Plc plc, int from, int to)
+    {
+        for (var i = from; i <= to; i++) plc.TakeDueMessage(T0.AddSeconds(i));
+    }
+
+    // ---------- 設定驗證 ----------
+
+    [Theory]
+    [InlineData("F0.7", PlcDataType.Bool, null)]
+    [InlineData("g8.4", PlcDataType.Bool, null)]
+    [InlineData("D100", PlcDataType.Int32, null)]
+    [InlineData("", PlcDataType.Bool, null)]
+    [InlineData("M0", PlcDataType.Bool, "要指定位元")]
+    [InlineData("R100.8", PlcDataType.Bool, "不是 PMC 位址")]
+    [InlineData("DB1.DBW0", PlcDataType.Int16, "不是 PMC 位址")]
+    [InlineData("D100.0", PlcDataType.Int16, "不可指定位元")]
+    public void Pmc_addresses_are_checked(string address, PlcDataType type, string? expected)
+    {
+        var error = Plc.GetValidationError(Settings(new PlcTag("A", address, type)));
+        if (expected is null) Assert.Null(error);
+        else Assert.Contains(expected, error);
+    }
+
+    [Fact]
+    public void Generic_plcs_accept_any_address_but_no_linked_tags()
+    {
+        var generic = Settings(new PlcTag("A", "DB1.DBW0")) with { Category = PlcCategory.Generic };
+        Assert.Null(Plc.GetValidationError(generic));
+        Assert.Contains("只有 FANUC", Plc.GetValidationError(generic with { Tags = [.. PlcManager.FanucTags] }));
+        Assert.Throws<PlcValidationException>(() => Plc.Create(generic, T0).SetCncState(FanucState.Alarm));
+    }
+
+    [Fact]
+    public void Linked_tags_need_a_signal_which_decides_the_type()
+    {
+        Assert.Contains("請選擇", Plc.GetValidationError(Settings(new PlcTag("A", Mode: PlcTagMode.Linked))));
+
+        var plc = Plc.Create(Settings(new PlcTag("A", "f0.7", PlcDataType.Real, PlcTagMode.Linked, Signal: FanucSignal.AutoOperation)), T0);
+
+        Assert.Equal((PlcDataType.Bool, "F0.7"), (plc.Settings.Tags[0].DataType, plc.Settings.Tags[0].Address));
+    }
+
+    [Fact]
+    public void Every_signal_returns_its_declared_type_in_every_state()
+    {
+        foreach (var state in Enum.GetValues<FanucState>())
+        {
+            var cnc = new FanucCnc();
+            cnc.Advance(10);
+            cnc.SetState(state);
+            foreach (var signal in Enum.GetValues<FanucSignal>())
+            {
+                var expected = FanucCnc.TypeOf(signal) switch
+                {
+                    PlcDataType.Bool => typeof(bool),
+                    PlcDataType.String => typeof(string),
+                    _ => typeof(decimal)
+                };
+                Assert.IsType(expected, cnc.ValueOf(signal));
+            }
+        }
+    }
+
+    [Fact]
+    public void Category_cannot_be_changed()
+    {
+        var plc = Plc.Create(Settings(new PlcTag("A")), T0);
+        Assert.Throws<PlcValidationException>(() =>
+            plc.Reconfigure(plc.Settings with { Category = PlcCategory.Generic }, T0));
+    }
+
+    // ---------- 加工循環 ----------
+
+    [Fact]
+    public void Machining_moves_the_axes_at_the_reported_feed_rate()
+    {
+        var plc = NewFanuc();
+        Run(plc, 0, 9); // 銑外框的 X 方向
+        var x = Number(plc, "AbsoluteX");
+        Run(plc, 10, 10);
+
+        Assert.Equal("STRT", Value(plc, "RunStatus"));
+        Assert.Equal(1800m, Number(plc, "FeedRate"));
+        Assert.Equal(30m, Number(plc, "AbsoluteX") - x, 2); // 1800 mm/min = 每秒 30 mm
+        Assert.Equal(-350m, Number(plc, "MachineX") - Number(plc, "AbsoluteX"));
+        Assert.InRange(Number(plc, "SpindleSpeed"), 2985m, 3015m);
+        Assert.InRange(Number(plc, "SpindleLoad"), 40m, 50m);
+    }
+
+    [Fact]
+    public void Each_cycle_uses_all_tools_and_makes_one_part()
+    {
+        var plc = NewFanuc();
+        var tools = new HashSet<decimal>();
+        var seconds = (int)Math.Ceiling(FanucCnc.CycleLength);
+        for (var i = 0; i < seconds; i++)
+        {
+            plc.TakeDueMessage(T0.AddSeconds(i));
+            tools.Add(Number(plc, "ToolNumber"));
+            Assert.Equal(0m, Number(plc, "PartCount"));
+        }
+        Run(plc, seconds, seconds);
+
+        Assert.Equal([1m, 2m, 3m], tools.Order());
+        Assert.Equal(1m, Number(plc, "PartCount"));
+        Assert.Equal((decimal)seconds, Number(plc, "OperationTime"));
+    }
+
+    [Fact]
+    public void Intervals_longer_than_a_cycle_count_every_part()
+    {
+        var cnc = new FanucCnc();
+        cnc.Advance(FanucCnc.CycleLength * 3.5);
+        Assert.Equal(3m, cnc.ValueOf(FanucSignal.PartCount));
+    }
+
+    // ---------- 加工狀態 ----------
+
+    [Fact]
+    public void Feed_hold_freezes_the_axes_and_resumes_from_the_same_position()
+    {
+        var plc = NewFanuc();
+        Run(plc, 0, 10);
+        var x = Number(plc, "AbsoluteX");
+
+        Assert.True(plc.SetCncState(FanucState.FeedHold));
+        Assert.False(plc.SetCncState(FanucState.FeedHold));
+        Run(plc, 11, 15);
+
+        Assert.Equal(x, Number(plc, "AbsoluteX"));
+        Assert.Equal(0m, Number(plc, "FeedRate"));
+        Assert.True(Number(plc, "SpindleSpeed") > 0);
+        Assert.Equal([true, false, true], new[] { "AutoOperation", "CycleStart", "FeedHold" }.Select(n => (bool)Value(plc, n)));
+
+        plc.SetCncState(FanucState.Machining);
+        Run(plc, 16, 16);
+        Assert.Equal(30m, Number(plc, "AbsoluteX") - x, 2);
+    }
+
+    [Theory]
+    [InlineData(FanucState.Alarm, "STOP", true, true, true, 1001)]
+    [InlineData(FanucState.EmergencyStop, "EMG", false, false, false, 0)]
+    public void Alarm_and_emergency_stop_change_all_related_signals_at_once(
+        FanucState state, string status, bool auto, bool servo, bool emergencyStopReleased, int alarmNumber)
+    {
+        var plc = NewFanuc();
+        Run(plc, 0, 10);
+        var x = Number(plc, "AbsoluteX");
+        plc.SetCncState(state);
+
+        Assert.NotNull(plc.TakeDueMessage(T0.AddSeconds(10.2))); // 立即發送
+        Assert.Equal(status, Value(plc, "RunStatus"));
+        Assert.Equal(auto, Value(plc, "AutoOperation"));
+        Assert.Equal(servo, Value(plc, "ServoReady"));
+        Assert.Equal(emergencyStopReleased, Value(plc, "EmergencyStop"));
+        Assert.Equal(state == FanucState.Alarm, Value(plc, "Alarm"));
+        Assert.Equal(alarmNumber, Number(plc, "AlarmNumber"));
+        Assert.Equal((0m, 0m, x), (Number(plc, "SpindleSpeed"), Number(plc, "SpindleLoad"), Number(plc, "AbsoluteX")));
+
+        plc.SetCncState(FanucState.Machining); // 重新加工從頭開始
+        Assert.Equal(0m, Number(plc, "CycleTime"));
+    }
+
+    [Fact]
+    public void Idle_returns_home_with_the_spindle_stopped()
+    {
+        var plc = NewFanuc();
+        Run(plc, 0, 10);
+        plc.SetCncState(FanucState.Idle);
+
+        Assert.Equal("****", Value(plc, "RunStatus"));
+        Assert.Equal((0m, 0m, 100m, 0m), (Number(plc, "AbsoluteX"), Number(plc, "AbsoluteY"), Number(plc, "AbsoluteZ"), Number(plc, "SpindleSpeed")));
+        Assert.False((bool)Value(plc, "AutoOperation"));
+    }
+
+    [Fact]
+    public void Stop_freezes_the_cycle_and_custom_tags_work_beside_linked_ones()
+    {
+        var plc = Plc.Create(Settings(
+            new("Time", "", Mode: PlcTagMode.Linked, Signal: FanucSignal.CycleTime),
+            new("Count", "D1", PlcDataType.Int16, PlcTagMode.Increment)), T0);
+        Run(plc, 0, 5);
+        plc.SetRunning(false);
+        Run(plc, 6, 9);
+        plc.SetCncState(FanucState.FeedHold); // 切換加工狀態不會讓其他點位多變化一次
+
+        Assert.Equal([5m, 5m], plc.CurrentValues.Select(v => v.Value));
+    }
+
+    // ---------- 存檔 ----------
+
+    [Fact]
+    public void Restore_continues_the_cycle_and_reconfigure_keeps_it()
+    {
+        var plc = NewFanuc();
+        Run(plc, 0, 100);
+        plc.SetCncState(FanucState.FeedHold);
+        string[] names = ["AbsoluteX", "AbsoluteY", "AbsoluteZ", "PartCount", "CycleTime", "OperationTime"];
+        var expected = names.Select(n => Number(plc, n)).ToList();
+
+        var restored = Plc.Restore(plc.ToDefinition(), T0);
+        Assert.Equal(FanucState.FeedHold, restored.CncState);
+        Assert.Equal(expected, names.Select(n => Number(restored, n)));
+
+        restored.Reconfigure(restored.Settings with { IntervalMs = 2000 }, T0);
+        Assert.Equal(expected, names.Select(n => Number(restored, n)));
+    }
+
+    [Fact]
+    public void Old_files_without_a_category_are_generic()
+    {
+        var plc = Plc.Restore(new PlcDefinition { Name = "old", Tags = [new("A", "DB1.DBW0")] }, T0);
+        Assert.Equal(PlcCategory.Generic, plc.Settings.Category);
+        Assert.Null(plc.CncState);
+        Assert.Null(plc.ToDefinition().Cnc);
+    }
+}
