@@ -11,6 +11,8 @@
     <PackageReference Include="DotNetEnv" Version="3.1.1" />
     <PackageReference Include="FastEndpoints" Version="9.0.0" />
     <PackageReference Include="FastEndpoints.Swagger" Version="9.0.0" />
+    <!-- FastEndpoints.Swagger 間接使用的 16.3.0 有弱點（GHSA-r5w3-c3gf-w53h），上游更新後可移除 -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <ItemGroup>
