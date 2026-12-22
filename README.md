@@ -40,7 +40,7 @@ make ENV=dev VERSION=0.0.1 up
 ```
 
 開啟 `http://<host>:9200`，到 ITRI 頁按「＋ 新增設備」→「開始」即可開始發送。
-停止：`make ENV=dev VERSION=0.0.1 down`。本機開發請見 [docs/development.md](docs/development.md)。
+停止：`make ENV=dev VERSION=0.0.1 down`。本機開發可用 Aspire 一次啟動 Broker 與網站，請見 [docs/development.md](docs/development.md)。
 
 ## 文件
 
