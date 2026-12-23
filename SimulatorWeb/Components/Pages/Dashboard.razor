@@ -12,7 +12,7 @@
     <header class="dash-header">
         <div>
             <h1>戰情看板</h1>
-            <p class="dash-sub">ITRI 設備、電流環、CNC 與 PLC 即時狀態，每秒更新</p>
+            <p class="dash-sub">ITRI 設備、CNC、PLC 與電流環即時狀態，每秒更新</p>
         </div>
         <div class="dash-meta">
             <span class="dash-clock">@_now.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss")</span>
@@ -46,12 +46,8 @@
 
     <nav class="dash-tabs" aria-label="設備類型">
         <a href="./?tab=@ItriTab" class="@(ShowItri ? "active" : null)" aria-current="@(ShowItri ? "page" : null)">
-            ITRI <span class="chip-count">@_scopeCount</span>
+            ITRI CNC <span class="chip-count">@_scopeCount</span>
             @if (_errors > 0) { <span class="alert-icon" title="@_errors 台發送異常">⚠</span> }
-        </a>
-        <a href="./?tab=@MetersTab" class="@(ShowMeters ? "active" : null)" aria-current="@(ShowMeters ? "page" : null)">
-            電流環 <span class="chip-count">@_meters.Count</span>
-            @if (_meterErrors > 0) { <span class="alert-icon" title="@_meterErrors 個發送異常">⚠</span> }
         </a>
         <a href="./?tab=@CncsTab" class="@(ShowCncs ? "active" : null)" aria-current="@(ShowCncs ? "page" : null)">
             CNC <span class="chip-count">@_cncs.Count</span>
@@ -60,6 +56,10 @@
         <a href="./?tab=@PlcsTab" class="@(ShowPlcs ? "active" : null)" aria-current="@(ShowPlcs ? "page" : null)">
             PLC <span class="chip-count">@_plcOnly.Count</span>
             @if (ErrorCount(_plcOnly) is > 0 and var plcErrors) { <span class="alert-icon" title="@plcErrors 台發送異常">⚠</span> }
+        </a>
+        <a href="./?tab=@MetersTab" class="@(ShowMeters ? "active" : null)" aria-current="@(ShowMeters ? "page" : null)">
+            電流環 <span class="chip-count">@_meters.Count</span>
+            @if (_meterErrors > 0) { <span class="alert-icon" title="@_meterErrors 個發送異常">⚠</span> }
         </a>
     </nav>
 
@@ -111,7 +111,7 @@
         @if (_devices.Count == 0)
         {
             <div class="dash-empty">
-                尚未新增任何模擬設備，請先到 <NavLink href="itri-devices">ITRI</NavLink> 頁新增。
+                尚未新增任何模擬設備，請先到 <NavLink href="itri-devices">ITRI CNC</NavLink> 頁新增。
             </div>
         }
         else
@@ -469,12 +469,12 @@
 
     private static readonly (string Key, string Label, string Swatch)[] Themes =
     [
+        ("light", "淺色", "#ffffff"),
         ("navy", "深海藍", "#13223a"),
         ("slate", "石板灰", "#252b34"),
-        ("light", "淺色", "#ffffff"),
         ("black", "純黑", "#0b0b0b")
     ];
-    private string _theme = "navy";
+    private string _theme = "light";
     private bool _themeMenuOpen;
     private (string Key, string Label, string Swatch) CurrentTheme => Themes.First(t => t.Key == _theme);
 

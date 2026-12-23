@@ -148,7 +148,7 @@ docker logs mockcnc-dev
 docker exec mockcnc-dev ls -ld /app/data /app/data/keys
 ```
 
-**5. 網頁可以開啟**：用瀏覽器開 <http://localhost:9200>，看到「戰情看板」。第一次部署會有 6 台名稱以 `Demo` / `demo` 開頭的範例設備，預設不發送。更新版本時，到 ITRI、電流環、CNC 與 PLC 頁確認原本的設備、電流環、CNC 與 PLC 都還在。
+**5. 網頁可以開啟**：用瀏覽器開 <http://localhost:9200>，看到「戰情看板」。第一次部署會有 6 台名稱以 `Demo` / `demo` 開頭的範例設備，預設不發送。更新版本時，到 ITRI CNC、CNC、PLC 與電流環頁確認原本的設備、電流環、CNC 與 PLC 都還在。
 
 其他電腦請用 `http://<這台機器的 IP>:9200` 開啟；連不上時檢查防火牆是否允許該 port。此服務沒有登入機制，請只在內部網路使用。
 
@@ -169,11 +169,11 @@ MQTT 連線：已連線 / 未連線（原因）
 需要使用者處理的事項：
 ```
 
-部署完成後，到 ITRI 頁按「＋ 新增設備」，或開啟範例設備的「發送」即可使用，操作說明見 [operations.md](operations.md#日常操作)。多人共用同一個 Broker 時，請使用不同的設備名稱或 Topic 前綴，避免資料混在一起。
+部署完成後，到 ITRI CNC 頁按「＋ 新增設備」，或開啟範例設備的「發送」即可使用，操作說明見 [operations.md](operations.md#日常操作)。多人共用同一個 Broker 時，請使用不同的設備名稱或 Topic 前綴，避免資料混在一起。
 
 ## 修改 MQTT 設定
 
-預設連線到 `envs/dev.env` 指定的 Broker。要連到其他 Broker，建議在網頁的「MQTT Broker」頁新增，不用修改檔案。
+預設連線到 `envs/dev.env` 指定的 Broker。要連到其他 Broker，建議在網頁的「MQTT 連線」頁新增，不用修改檔案。
 
 必須更換預設連線時，修改 `SimulatorWeb/envs/dev.env` 後重新執行步驟 5。該檔案在版本控制中，請勿把個人設定或密碼 commit 上去。
 

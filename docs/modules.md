@@ -61,7 +61,7 @@
 - 發送間隔與 Topic 的規則用共用的 `PublishInterval`、`TopicPath`，不要重寫。
 - 頁面繼承 `LivePageBase`，就會每秒自動更新。
 - 沒有註冊 `IBrokerUsage` 時，使用中的 MQTT 連線會被誤刪。
-- 要記錄每次發送的數值時，在發送工作（例：`EnergyMeterPublishJob`）覆寫 `GetTelemetry`，在 `TelemetryTables` 加上資料表名稱，並在 `TelemetryMetric` 列出可以畫圖的欄位；設備數據頁的清單也要加上新設備。欄位的型別決定後不能再改。
+- 要記錄每次發送的數值時，在發送工作（例：`EnergyMeterPublishJob`）覆寫 `GetTelemetry`，在 `TelemetryTables` 加上資料表名稱，並在 `TelemetryMetric` 列出可以畫圖的欄位；數據趨勢頁的清單也要加上新設備。欄位的型別決定後不能再改。
 - 設備有「一次生產」的概念時，參考 `DeviceManager` 覆寫 `ProductionOf` 並建立 `ProductionRecorder`，就會自動留下生產紀錄；同時在 `ProductionSourceType` 加上新的種類。
 - Manager 的建構式要用 `Restore` 還原存檔的設備，才會登記 Topic；一次發送多個 Topic 時要覆寫 `TopicsOf`，否則無法發現與其他模組重複的 Topic。
 
@@ -100,7 +100,7 @@ Aspire（`DeviceSimulator.AppHost`）啟動的是整個 `SimulatorWeb`，新增�
 | `Program.cs` | 呼叫 `AddScaleSimulator()`，並更新 Swagger 說明文字 |
 | `Components/_Imports.razor` | 新模組的 `@using` |
 | `Components/Pages/Scales.razor` | 管理頁 |
-| `Components/Layout/MainLayout.razor` | 選單項目 |
+| `Components/Layout/TopNav.razor` | 選單項目，放在「設備」分組 |
 | `Components/Pages/Dashboard.razor` | 頁籤、KPI 與卡片。依 `Tab` 的值判斷（參考 `ShowPlcs`），並更新 `ShowItri` |
 | `Endpoints/Scales/` | REST API，用自己的 `Group` |
 | `Endpoints/StatusEndpoint.cs` | 設備總數 |
@@ -146,7 +146,7 @@ Aspire（`DeviceSimulator.AppHost`）啟動的是整個 `SimulatorWeb`，新增�
 | `Dockerfile` | `EnergyMeterSimulator` 的 `COPY` |
 | `SimulatorWeb/Program.cs` | `using EnergyMeterSimulator`、`AddEnergyMeterSimulator()`、Swagger 說明文字 |
 | `Components/_Imports.razor` | 三行 `EnergyMeterSimulator.*` |
-| `Components/Layout/MainLayout.razor` | 「電流環」選單 |
+| `Components/Layout/TopNav.razor` | 「電流環」選單 |
 | `Components/Pages/EnergyMeters.razor` | 整個檔案 |
 | `Components/Shared/CurrentChart.razor` | 整個檔案（電流曲線） |
 | `Components/Pages/Dashboard.razor` | `EnergyMeterManager` 注入、頁籤、`else` 的電流環區塊、`_meter` 與 `Meter` 開頭的欄位與方法 |
@@ -165,7 +165,7 @@ Aspire（`DeviceSimulator.AppHost`）啟動的是整個 `SimulatorWeb`，新增�
 | `Dockerfile` | `PlcSimulator` 的 `COPY` |
 | `SimulatorWeb/Program.cs` | `using PlcSimulator`、`AddPlcSimulator()`、Swagger 說明文字 |
 | `Components/_Imports.razor` | 三行 `PlcSimulator.*` |
-| `Components/Layout/MainLayout.razor` | 「PLC」與「CNC」選單 |
+| `Components/Layout/TopNav.razor` | 「PLC」與「CNC」選單 |
 | `Components/Pages/Plcs.razor`、`Components/Pages/Cncs.razor`、`Components/Shared/PlcListView.razor` | 整個檔案 |
 | `Components/Pages/Dashboard.razor` | `PlcManager` 注入、頁籤、`ShowPlcs`、`ShowCncs` 的區塊、`_plc` 開頭的欄位與 `_cncs` |
 | `Components/Pages/Telemetry.razor` | `PlcManager` 注入，以及設備清單中的 PLC 與 CNC |
@@ -178,14 +178,14 @@ Aspire（`DeviceSimulator.AppHost`）啟動的是整個 `SimulatorWeb`，新增�
 
 ### 移除 ITRI 設備
 
-戰情看板首頁預設是 ITRI 頁籤，要先改成預設顯示其他模組。
+戰情看板首頁預設是 ITRI CNC 頁籤，要先改成預設顯示其他模組。
 
 | 檔案 | 要移除什麼 |
 |---|---|
 | `Dockerfile` | `ItriCncSimulator` 的 `COPY` |
 | `SimulatorWeb/Program.cs` | `using ItriCncSimulator`、`AddItriCncSimulator()`、Swagger 說明文字 |
 | `Components/_Imports.razor` | 四行 `ItriCncSimulator.*` |
-| `Components/Layout/MainLayout.razor` | 「ITRI」選單 |
+| `Components/Layout/TopNav.razor` | 「ITRI CNC」選單 |
 | `Components/Pages/ItriDevices.razor` | 整個檔案 |
 | `Components/Pages/Dashboard.razor` | `DeviceManager` 注入、頁籤、ITRI 區塊與狀態篩選、相關欄位與方法 |
 | `Components/Pages/Telemetry.razor` | `DeviceManager` 注入，以及設備清單中的 ITRI |

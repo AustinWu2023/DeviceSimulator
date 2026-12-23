@@ -1,0 +1,75 @@
+@* 上方選單：依「看現況 → 操作設備 → 查歷史 → 做設定」分組。寬度不足時收成選單按鈕，MQTT 狀態一直顯示。 *@
+@inherits LivePageBase
+@implements IDisposable
+@inject MqttBrokerManager Brokers
+@inject NavigationManager Navigation
+
+<nav class="top-nav" aria-label="主選單" @onkeydown="OnKeyDown">
+    <a href="" class="brand">DeviceSimulator</a>
+
+    <div id="nav-menu" class="nav-menu @(_open ? "open" : null)">
+        <div class="nav-group">
+            <NavLink href="" Match="NavLinkMatch.All">戰情看板</NavLink>
+        </div>
+        <div class="nav-group" role="group" aria-labelledby="nav-devices">
+            <span class="nav-label" id="nav-devices">設備</span>
+            <NavLink href="itri-devices">ITRI CNC</NavLink>
+            <NavLink href="cncs">CNC</NavLink>
+            <NavLink href="plcs">PLC</NavLink>
+            <NavLink href="power-analyzers">電流環</NavLink>
+        </div>
+        <div class="nav-group" role="group" aria-labelledby="nav-history">
+            <span class="nav-label" id="nav-history">歷史</span>
+            <NavLink href="production-runs">生產紀錄</NavLink>
+            <NavLink href="telemetry">數據趨勢</NavLink>
+        </div>
+        <div class="nav-group nav-menu-only">
+            <a href="swagger" target="_blank">API 文件 ↗</a>
+        </div>
+    </div>
+
+    <div class="nav-system">
+        <NavLink href="mqtt-brokers" class="@(_disconnected > 0 ? "nav-mqtt critical" : "nav-mqtt")" title="管理 MQTT 連線">
+            <span class="icon" aria-hidden="true">@(_disconnected > 0 ? "✕" : "●")</span>
+            @(_disconnected > 0 ? $"MQTT {_disconnected} 個斷線" : "MQTT 連線")
+        </NavLink>
+        <a href="swagger" target="_blank" class="nav-api">API 文件 ↗</a>
+        <button type="button" class="nav-toggle" aria-label="選單" aria-controls="nav-menu"
+                aria-expanded="@(_open ? "true" : "false")" @onclick="() => _open = !_open">@(_open ? "✕" : "☰")</button>
+    </div>
+</nav>
+@if (_open)
+{
+    <div class="nav-backdrop" @onclick="() => _open = false"></div>
+}
+
+@code {
+    private int _disconnected;
+    private bool _open;
+
+    protected override void Refresh() => _disconnected = Brokers.GetAll().Count(b => !b.IsConnected);
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        Navigation.LocationChanged += OnLocationChanged;
+    }
+
+    // 換頁後收起選單
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => InvokeAsync(() =>
+    {
+        _open = false;
+        StateHasChanged();
+    });
+
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") _open = false;
+    }
+
+    void IDisposable.Dispose()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+        Dispose();
+    }
+}

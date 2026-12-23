@@ -4,13 +4,13 @@
 @inject PlcManager Plcs
 @inject TimeProvider Clock
 
-<PageTitle>設備數據 - DeviceSimulator</PageTitle>
+<PageTitle>數據趨勢 - DeviceSimulator</PageTitle>
 
 <div class="container">
 
 <header class="page-header">
     <div>
-        <h1>設備數據</h1>
+        <h1>數據趨勢</h1>
         <p class="muted">每次發送時記錄的數值，保留 30 天。</p>
     </div>
 </header>
@@ -54,7 +54,7 @@ else
     {
         _sources =
         [
-            .. Devices.GetAll().Select(d => (d.Id, "ITRI", d.Name)),
+            .. Devices.GetAll().Select(d => (d.Id, "ITRI CNC", d.Name)),
             .. Meters.GetAll().Select(m => (m.Id, "電流環", m.Settings.Name)),
             .. Plcs.GetAll().Select(p => (p.Id, p.CncState is null ? "PLC" : "CNC", p.Settings.Name))
         ];
