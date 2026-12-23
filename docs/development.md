@@ -36,6 +36,8 @@ dotnet user-secrets set "AppHost:MqttHost" "localhost" --project DeviceSimulator
 - AppHost 與 SimulatorWeb 共用同一份 user secrets，連線字串在任一個專案設定都有效。
 - 要改回專用的容器，用 `dotnet user-secrets remove "<名稱>" --project DeviceSimulator.AppHost` 移除設定。
 - 修改或移除設定後，重新啟動 AppHost 就會生效。
+- 儀表板會列出 `postgres` 與 `mqtt` 並定期檢查連線，連不上時顯示不正常（Unhealthy）。AppHost 不會啟動或停止它們，也看不到它們的日誌。
+- 啟動時連不上資料庫，網站會停在等待中（Waiting），資料庫恢復後自動啟動。
 
 ### 注意事項
 
@@ -44,6 +46,8 @@ dotnet user-secrets set "AppHost:MqttHost" "localhost" --project DeviceSimulator
 - 專用的資料庫存在 Docker volume `device-simulator-aspire-postgres`，刪掉它即可從頭開始。密碼自動產生，由 Aspire 存在 `~/.aspire/secrets/`。**在網頁上自行新增的 MQTT 連線也會照常連線與發送**，不會改成本機 Broker。
 - `SimulatorWeb/data/` 有舊的 JSON 存檔時，會匯入第一個使用的資料庫並改名保留，之後不會再匯入其他資料庫。
 - 出現 `DNX could not restore or run aspire.cli` 時，代表 `PATH` 上的 `dotnet` 不是 .NET 10。
+- 儀表板的「追蹤」可以看到每次資料庫查詢的時間與 SQL（只有參數代號，沒有實際的值），「計量」可以看到連線數等數值。
+- 網站的健康檢查不包含資料庫：資料庫短暫斷線時模擬與發送仍會繼續，請看 `postgres` 的狀態。
 - 啟動的服務、port 與 Broker 設定在 `DeviceSimulator.AppHost/`（`AppHost.cs`、`mosquitto.conf`）。
 - Aspire 只用於本機開發，部署仍使用 Docker Compose（見 [deploy.md](deploy.md)）。
 
