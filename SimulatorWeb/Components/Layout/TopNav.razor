@@ -3,6 +3,8 @@
 @implements IDisposable
 @inject MqttBrokerManager Brokers
 @inject NavigationManager Navigation
+@inject AssistantSession Session
+@inject IOptions<AssistantOptions> Assistant
 
 <nav class="top-nav" aria-label="主選單" @onkeydown="OnKeyDown">
     <a href="" class="brand">DeviceSimulator</a>
@@ -29,6 +31,10 @@
         </AuthorizeView>
         <AuthorizeView Policy="@Policies.ManageDevices">
         <div class="nav-group nav-menu-only">
+            @if (Assistant.Value.Enabled)
+            {
+                <button type="button" class="nav-button" aria-expanded="@(Session.Open ? "true" : "false")" @onclick="ToggleAssistant"><span aria-hidden="true">✦</span> AI 助理</button>
+            }
             <AuthorizeView Policy="@Policies.ManageUsers" Context="_"><NavLink href="users">帳號管理</NavLink></AuthorizeView>
             <a href="swagger" target="_blank">API 文件 ↗</a>
         </div>
@@ -36,6 +42,12 @@
     </div>
 
     <div class="nav-system">
+        <AuthorizeView Policy="@Policies.ManageDevices">
+            @if (Assistant.Value.Enabled)
+            {
+                <button type="button" id="assistant-toggle" class="nav-button nav-wide" aria-expanded="@(Session.Open ? "true" : "false")" @onclick="ToggleAssistant"><span aria-hidden="true">✦</span> AI 助理</button>
+            }
+        </AuthorizeView>
         <AuthorizeView Policy="@Policies.ManageUsers">
             <NavLink href="users" class="nav-wide">帳號管理</NavLink>
         </AuthorizeView>
@@ -78,6 +90,7 @@
     {
         base.OnInitialized();
         Navigation.LocationChanged += OnLocationChanged;
+        Session.Changed += OnAssistantChanged;
     }
 
     // 換頁後收起選單
@@ -87,6 +100,14 @@
         StateHasChanged();
     });
 
+    private void ToggleAssistant()
+    {
+        _open = false;
+        Session.Toggle();
+    }
+
+    private void OnAssistantChanged() => InvokeAsync(StateHasChanged);
+
     private void OnKeyDown(KeyboardEventArgs e)
     {
         if (e.Key == "Escape") _open = false;
@@ -95,6 +116,7 @@
     void IDisposable.Dispose()
     {
         Navigation.LocationChanged -= OnLocationChanged;
+        Session.Changed -= OnAssistantChanged;
         Dispose();
     }
 }

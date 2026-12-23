@@ -116,18 +116,8 @@ internal sealed class InfluxStore : ITelemetryStore, ITelemetryQuery, IDisposabl
 
     public async Task<TelemetrySeries> GetSeriesAsync(Guid sourceId, TelemetryMetric metric, DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
     {
-        if (to <= from || to - from > ITelemetryQuery.MaxRange) throw new ArgumentOutOfRangeException(nameof(to), "時間範圍不正確");
-
         var bucket = Math.Max(1, (int)Math.Ceiling((to - from).TotalSeconds / MaxPoints));
-        var args = Args(sourceId, from, to);
-        var (column, filter) = (metric.Key, InRange);
-        if (metric.TagName is { } tag)
-        {
-            (column, filter) = ("value", $"{InRange} AND tag_name = $tag");
-            args["tag"] = tag;
-        }
-
-        // 欄位與資料表名稱只會來自 TelemetryMetric 的固定清單，其他輸入都用參數
+        var (column, filter, args) = Select(sourceId, metric, from, to);
         var rows = await QueryAsync($"""
             SELECT bucket, avg(v), min(v), max(v) FROM (
                 SELECT date_bin(INTERVAL '{bucket} seconds', time) AS bucket, CAST({column} AS DOUBLE) AS v
@@ -135,6 +125,30 @@ internal sealed class InfluxStore : ITelemetryStore, ITelemetryQuery, IDisposabl
             GROUP BY bucket ORDER BY bucket
             """, args, ct);
         return new(metric, bucket, [.. rows.Select(r => new TelemetryPoint((DateTimeOffset)r[0], (double)r[1], (double)r[2], (double)r[3]))]);
+    }
+
+    public async Task<TelemetrySummary?> SummarizeAsync(Guid sourceId, TelemetryMetric metric, DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
+    {
+        var (column, filter, args) = Select(sourceId, metric, from, to);
+        var rows = await QueryAsync($"""
+            SELECT count(v), avg(v), min(v), max(v), min(time), max(time) FROM (
+                SELECT time, CAST({column} AS DOUBLE) AS v
+                FROM {metric.Table} WHERE {filter} AND {column} IS NOT NULL)
+            """, args, ct);
+        return rows is [var r] && Convert.ToInt64(r[0]) is > 0 and var count
+            ? new(count, (double)r[1], (double)r[2], (double)r[3], (DateTimeOffset)r[4], (DateTimeOffset)r[5])
+            : null;
+    }
+
+    /// <summary>欄位與資料表名稱只會來自 TelemetryMetric 的固定清單，其他輸入都用參數</summary>
+    private static (string Column, string Filter, Dictionary<string, object> Args) Select(
+        Guid sourceId, TelemetryMetric metric, DateTimeOffset from, DateTimeOffset to)
+    {
+        if (to <= from || to - from > ITelemetryQuery.MaxRange) throw new ArgumentOutOfRangeException(nameof(to), "時間範圍不正確");
+        var args = Args(sourceId, from, to);
+        if (metric.TagName is not { } tag) return (metric.Key, InRange, args);
+        args["tag"] = tag;
+        return ("value", $"{InRange} AND tag_name = $tag", args);
     }
 
     private const string InRange = "source_id = $id AND time >= $from::timestamp AND time < $to::timestamp";

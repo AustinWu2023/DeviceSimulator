@@ -1,7 +1,15 @@
 @inherits LayoutComponentBase
+@inject IOptions<AssistantOptions> Assistant
 
 <TopNav />
 
-@Body
+<div class="page-body">@Body</div>
+
+@if (Assistant.Value.Enabled)
+{
+    <AuthorizeView Policy="@Policies.ManageDevices">
+        <AssistantPanel User="context.User" />
+    </AuthorizeView>
+}
 
 <ToastHost />

@@ -84,6 +84,23 @@ if (!string.IsNullOrWhiteSpace(influxUrl))
     web.WithEnvironment("Telemetry__Influx__Url", influxUrl).WithEnvironment("Telemetry__Influx__Token", influxToken ?? "");
 }
 
+// AI 助理是選用功能：有設定才列出，只顯示狀態，不會啟動或停止 Ollama
+var ollamaUrl = settings["Assistant:Ollama:Url"];
+if (!string.IsNullOrWhiteSpace(ollamaUrl))
+{
+    builder.Services.AddHealthChecks().AddAsyncCheck("ollama-connection", async cancellationToken =>
+    {
+        using var http = new HttpClient();
+        using var response = await http.GetAsync($"{ollamaUrl.TrimEnd('/')}/api/version", cancellationToken);
+        return response.IsSuccessStatusCode
+            ? HealthCheckResult.Healthy()
+            : HealthCheckResult.Unhealthy($"Ollama 回應 {(int)response.StatusCode}");
+    }, timeout: TimeSpan.FromSeconds(5));
+    // 不用等待：Ollama 停止時只有 AI 助理不能使用
+    builder.AddExternalService("ollama", ollamaUrl.TrimEnd('/') + "/").WithHealthCheck("ollama-connection");
+    web.WithEnvironment("Assistant__Ollama__Url", ollamaUrl);
+}
+
 // 兩種情況都是免帳密的本機 Broker，一併覆寫 shell 或 user secrets 中的帳密
 web.WithEnvironment("MQTT__USERNAME", "")
     .WithEnvironment("MQTT__PASSWORD", "")

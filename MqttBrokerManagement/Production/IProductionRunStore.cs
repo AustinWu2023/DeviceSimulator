@@ -16,6 +16,9 @@ public interface IProductionRunQuery
     /// <summary>符合條件的紀錄，最近開始的在最前面</summary>
     Task<ProductionRunPage> ListAsync(ProductionRunFilter filter, CancellationToken ct = default);
 
+    /// <summary>符合條件的紀錄依設備加總，不受分頁影響。名稱為期間內最近一次生產時的名稱</summary>
+    Task<IReadOnlyList<ProductionSummary>> SummarizeAsync(ProductionRunFilter filter, CancellationToken ct = default);
+
     /// <summary>單筆紀錄與所有事件，找不到時回傳 null</summary>
     Task<ProductionRunDefinition?> GetAsync(Guid id, CancellationToken ct = default);
 
@@ -35,5 +38,9 @@ public sealed record ProductionRunFilter(
 }
 
 public sealed record ProductionRunPage(IReadOnlyList<ProductionRunDefinition> Items, int Total);
+
+/// <param name="Runs">生產次數</param>
+public sealed record ProductionSummary(
+    Guid SourceId, string SourceName, int Runs, int PartCount, double ActiveSeconds, double PausedSeconds, int AlarmCount);
 
 public sealed record ProductionSource(Guid Id, ProductionSourceType Type, string Name);

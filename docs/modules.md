@@ -104,6 +104,7 @@ Aspire（`DeviceSimulator.AppHost`）啟動的是整個 `SimulatorWeb`，新增�
 | `Components/Pages/Dashboard.razor` | 頁籤、KPI 與卡片。依 `Tab` 的值判斷（參考 `ShowPlcs`），並更新 `ShowItri` |
 | `Endpoints/Scales/` | REST API，用自己的 `Group` |
 | `Endpoints/StatusEndpoint.cs` | 設備總數 |
+| `Assistant/StatusQueries.cs` | AI 助理查詢設備狀態：`DeviceKind` 與轉成共同格式的 `From` 方法 |
 | `Components/Shared/StatusDisplay.cs` | 狀態的文字與圖示 |
 | `wwwroot/app.css` | 需要時才加樣式 |
 | MQTT 連線使用中的提示 | 文字寫的是「設備、電流環、CNC 或 PLC」，要加上新的種類：`Components/Pages/MqttBrokers.razor`、`Endpoints/Brokers/BrokerEndpoints.cs`，以及 `MqttBrokerManagement/MqttBrokerManager.cs`（`BrokerTests.cs`、`BrokerApiTests.cs` 會檢查這段文字） |
@@ -145,6 +146,7 @@ Aspire（`DeviceSimulator.AppHost`）啟動的是整個 `SimulatorWeb`，新增�
 |---|---|
 | `Dockerfile` | `EnergyMeterSimulator` 的 `COPY` |
 | `SimulatorWeb/Program.cs` | `using EnergyMeterSimulator`、`AddEnergyMeterSimulator()`、Swagger 說明文字 |
+| `Assistant/StatusQueries.cs` | `EnergyMeterManager` 注入、`DeviceKind` 的 `PowerAnalyzer` 與對應的 `From` 方法 |
 | `Components/_Imports.razor` | 三行 `EnergyMeterSimulator.*` |
 | `Components/Layout/TopNav.razor` | 「電流環」選單 |
 | `Components/Pages/EnergyMeters.razor` | 整個檔案 |
@@ -164,6 +166,7 @@ Aspire（`DeviceSimulator.AppHost`）啟動的是整個 `SimulatorWeb`，新增�
 |---|---|
 | `Dockerfile` | `PlcSimulator` 的 `COPY` |
 | `SimulatorWeb/Program.cs` | `using PlcSimulator`、`AddPlcSimulator()`、Swagger 說明文字 |
+| `Assistant/StatusQueries.cs` | `PlcManager` 注入、`DeviceKind` 的 `Cnc`、`Plc` 與對應的 `From` 方法 |
 | `Components/_Imports.razor` | 三行 `PlcSimulator.*` |
 | `Components/Layout/TopNav.razor` | 「PLC」與「CNC」選單 |
 | `Components/Pages/Plcs.razor`、`Components/Pages/Cncs.razor`、`Components/Shared/PlcListView.razor` | 整個檔案 |
@@ -184,6 +187,7 @@ Aspire（`DeviceSimulator.AppHost`）啟動的是整個 `SimulatorWeb`，新增�
 |---|---|
 | `Dockerfile` | `ItriCncSimulator` 的 `COPY` |
 | `SimulatorWeb/Program.cs` | `using ItriCncSimulator`、`AddItriCncSimulator()`、Swagger 說明文字 |
+| `Assistant/StatusQueries.cs` | `DeviceManager` 注入、`DeviceKind` 的 `Itri` 與對應的 `From` 方法 |
 | `Components/_Imports.razor` | 四行 `ItriCncSimulator.*` |
 | `Components/Layout/TopNav.razor` | 「ITRI CNC」選單 |
 | `Components/Pages/ItriDevices.razor` | 整個檔案 |

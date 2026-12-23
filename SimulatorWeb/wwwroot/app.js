@@ -11,6 +11,15 @@ window.mockcnc = {
     isFullscreen: function () {
         return !!document.fullscreenElement;
     },
+    // AI 助理：捲到最新的內容。使用者往上看舊內容時不動，除非 force
+    scrollToEnd: function (element, force) {
+        if (!element) return;
+        const near = element.scrollHeight - element.scrollTop - element.clientHeight < 120;
+        if (force || near) element.scrollTop = element.scrollHeight;
+    },
+    focus: function (id) {
+        document.getElementById(id)?.focus();
+    },
     // 戰情看板色調偏好，存在瀏覽器
     getTheme: function () {
         try { return localStorage.getItem("mockcnc.dashboardTheme"); } catch { return null; }

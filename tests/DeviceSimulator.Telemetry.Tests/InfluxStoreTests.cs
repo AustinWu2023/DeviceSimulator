@@ -115,6 +115,19 @@ public sealed class InfluxStoreTests(InfluxServer server) : IClassFixture<Influx
     }
 
     [Fact]
+    public async Task Summary_uses_every_reading_in_the_range()
+    {
+        foreach (var (seconds, value) in new[] { (0, 100.0), (1, 100.0), (2, 100.0), (600, 900.0), (900, 5.0) }) await Write(Meter(value), seconds);
+        await Write(Plc(new PlcTagValue("On", null, true)));
+        Task<TelemetrySummary?> Summary(string key) => _store.SummarizeAsync(_id, TelemetryMetric.Find(key)!, _now, _now.AddSeconds(900), default);
+
+        Assert.Equal(new(4, 300, 100, 900, _now, _now.AddSeconds(600)), await Summary("current_ma")); // 依筆數平均，不是依時段平均
+        Assert.Equal((1, 1), ((await Summary("tag:On"))!.Count, (await Summary("tag:On"))!.Average));
+        Assert.Null(await Summary("part_count"));
+        Assert.Null(await Summary("tag:' OR 1=1 --"));
+    }
+
+    [Fact]
     public async Task Range_includes_the_start_and_excludes_the_end()
     {
         await Write(Meter(1), 0);

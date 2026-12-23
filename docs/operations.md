@@ -69,6 +69,8 @@ flowchart LR
 | `Telemetry:Influx:Url` | `TELEMETRY__INFLUX__URL` | 空的 | InfluxDB 3 的位址，例：`http://localhost:8181`。空的代表不記錄設備數據 |
 | `Telemetry:Influx:Token` | `TELEMETRY__INFLUX__TOKEN` | 空的 | InfluxDB 的 token，不要寫進版控的檔案 |
 | `Telemetry:Influx:Database` | `TELEMETRY__INFLUX__DATABASE` | `device_simulator` | 不存在時自動建立，保留 30 天 |
+| `Assistant:Ollama:Url` | `ASSISTANT__OLLAMA__URL` | 空的 | AI 助理使用的 Ollama，例：`http://localhost:11434`。空的代表不啟用，部署環境不設定 |
+| `Assistant:Ollama:Model` | `ASSISTANT__OLLAMA__MODEL` | `qwen3.6:35b-a3b` | 必須支援 function calling |
 | `Storage:KeysDirectory` | `STORAGE__KEYSDIRECTORY` | `data/keys` | 加密 MQTT 密碼與登入 Cookie 的金鑰（相對於 `/app`） |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | 同左 | | OpenTelemetry 的接收位址。有設定時才會送出日誌、指標與追蹤（包含資料庫查詢的 SQL，不含參數的值）；用 Aspire 啟動時會自動帶入，部署時預設不啟用 |
 
@@ -122,6 +124,8 @@ flowchart LR
 | 重建 Container 後設備不見了 | 沒有掛載 volume，或 volume 被刪除。請使用 Makefile / compose 啟動（已設定 `mockcnc-postgres`） |
 | 網站無法啟動，日誌出現「無法使用資料庫」 | 連不上 PostgreSQL，或帳號密碼錯誤。用 `docker ps` 確認 `mockcnc-dev-postgres-1` 是 `healthy`，並檢查 `ConnectionStrings__DeviceSimulator` |
 | 日誌出現「[Telemetry] 無法使用 InfluxDB」 | 連不上、token 錯誤，或資料庫數量已達上限（免費版 5 個），看訊息後面的原因。模擬與發送不受影響，恢復後自動補寫；等待寫入的數據最多 5 萬筆，超過會丟棄最舊的，網站重啟則會遺失 |
+| 選單沒有「AI 助理」 | 沒有設定 `Assistant:Ollama:Url`（部署環境預設如此），或沒有登入 |
+| AI 助理顯示「暫時無法使用」 | 連不上 Ollama，或沒有下載設定的模型，看日誌中「[AI] 無法取得回答」後面的原因。其他功能不受影響 |
 | 日誌出現「存檔失敗，下次存檔時重試」 | 資料庫暫時中斷。模擬與發送會繼續，恢復後約 30 秒內自動補存；在那之前重啟會遺失尚未存檔的變更 |
 | 日誌出現「MQTT 密碼無法解密」 | `data/keys` 的金鑰遺失或換過。到「MQTT 連線」頁重新輸入密碼 |
 | 日誌出現「[Import] 略過…」 | 舊的 JSON 存檔有內容不正確，其他項目已匯入。原始資料保留在 `data/` 的 `*.migrated-時間戳記`，可參考內容在網頁上重新新增 |
