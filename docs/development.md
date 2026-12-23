@@ -14,7 +14,7 @@
 dotnet run --project DeviceSimulator.AppHost
 ```
 
-會啟動 SimulatorWeb；PostgreSQL 與 MQTT Broker 沒有設定時會自動啟動專用的容器，不需要自己準備。第一次啟動會建立 6 台範例設備，開啟「發送」後才會送出資料。console 會顯示 Aspire 儀表板的登入網址，可以看各服務的狀態、日誌、指標與追蹤。按 `Ctrl+C` 全部停止。
+會啟動 SimulatorWeb；PostgreSQL 與 MQTT Broker 沒有設定時會自動啟動專用的容器，不需要自己準備。第一次啟動會建立 6 台範例設備，用 `admin`、密碼 `1234` 登入，開啟「發送」後才會送出資料。console 會顯示 Aspire 儀表板的登入網址，可以看各服務的狀態、日誌、指標與追蹤。按 `Ctrl+C` 全部停止。
 
 | 項目 | 位置 |
 |---|---|
@@ -89,6 +89,7 @@ dotnet run
 
 - 網址看 console 顯示的 `Now listening on: http://localhost:xxxx`。
 - 設備存在資料庫；`SimulatorWeb/data/keys/` 是加密 MQTT 密碼的金鑰（已加入 `.gitignore`），刪掉後要重新輸入密碼。
+- 第一次用 `admin`、密碼 `1234` 登入，之後必須修改。
 - 不想要範例設備時，第一次啟動前設定 `export DATABASE__SEEDDEMODATA=false`。
 - 訂閱看實際發送的訊息：
 
@@ -131,8 +132,10 @@ dotnet test DeviceSimulator.sln
 - 生產紀錄的涵蓋範圍：時間與產量的計算、暫停原因、警報次數、重啟後繼續、刪除設備後保留、資料庫中斷後補存且不重複、篩選與分頁。
 - 設備數據的涵蓋範圍：每個欄位寫入後都查得到、點位名稱含特殊字元、合併後保留最大與最小值、InfluxDB 中斷後補寫、佇列滿了丟棄最舊的、關閉前寫完。
 - 資料庫的涵蓋範圍：每個欄位存進去再讀出來都相同、只異動有改變的點位、警報紀錄全部保留、密碼加密、唯一與刪除限制、JSON 匯入、範例設備、連不上資料庫時停止啟動、Migration 與程式一致。
+- 帳號的涵蓋範圍：預設帳號（新的與已在使用的資料庫）、鎖定、密碼規則、最後一個管理員、同時登入、登入失效的時機。
 - 網站的涵蓋範圍：
   - `ApiContractTests` 固定 API 網址與回應欄位；失敗代表既有的呼叫端會壞掉，確定要變更時再一起修改測試與 [api.md](api.md)
+  - `PermissionTests` 檢查三種角色對每個頁面與 API 的權限；新增的頁面或 API 沒有設定權限時會失敗
   - 各 API 的成功、400、404 與重啟後資料還在，以及每個頁面都能開啟
   - 不含網頁上的按鈕操作，修改頁面後仍要用瀏覽器確認
 - 共用部分的涵蓋範圍：
@@ -172,16 +175,18 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 │  ├─ envs/                     # 環境變數（dev.env）
 │  ├─ appsettings*.json
 │  ├─ Program.cs                # 註冊各模組、Blazor、FastEndpoints、Swagger
+│  ├─ Accounts/                 # Cookie 登入與權限規則（Policies.cs）
 │  ├─ Components/               # Blazor Web UI（Pages、Layout、Shared）
 │  ├─ Endpoints/                # FastEndpoints REST API
 │  └─ wwwroot/                  # CSS、JS
 ├─ DeviceSimulator.AppHost/     # Aspire：本機開發時啟動 SimulatorWeb，需要時一併啟動 PostgreSQL 與 MQTT Broker
 ├─ DeviceSimulator.Persistence/ # 類別庫：資料庫存檔（EF Core），各模組共用
+│  ├─ Accounts/                 # 登入與帳號管理（UserManager）
 │  ├─ Entities/                 # 資料表對應的類別
 │  ├─ Configurations/           # 欄位長度、索引、關聯
 │  ├─ Migrations/               # 由 dotnet ef 產生
 │  ├─ Stores/                   # 存檔介面的實作
-│  └─ Seeding/                  # 啟動時更新資料表、匯入 JSON、範例設備
+│  └─ Seeding/                  # 啟動時更新資料表、預設帳號、匯入 JSON、範例設備
 ├─ DeviceSimulator.Telemetry/   # 類別庫：設備數據寫入與查詢 InfluxDB 3（選用）
 ├─ DeviceSimulator.ServiceDefaults/  # OpenTelemetry 與健康檢查的共用設定
 ├─ ItriCncSimulator/            # 類別庫：工研院 CNC 模擬
@@ -201,7 +206,7 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 
 ## 更新架構圖
 
-[architecture.md](architecture.md) 的整體架構圖、[modules.md](modules.md) 的模組關係圖、[database-design.md](database-design.md) 與 [production-history-design.md](production-history-design.md) 的 ER 圖是用 [Archify](https://github.com/tt-a1i/archify) 產生的圖片，不能直接在 md 修改。其他流程圖是 Mermaid，直接改文字即可。
+[architecture.md](architecture.md) 的整體架構圖、[modules.md](modules.md) 的模組關係圖、[database-design.md](database-design.md) 、[production-history-design.md](production-history-design.md) 與 [authentication-design.md](authentication-design.md) 的 ER 圖是用 [Archify](https://github.com/tt-a1i/archify) 產生的圖片，不能直接在 md 修改。其他流程圖是 Mermaid，直接改文字即可。
 
 | 圖片 | 原始檔 |
 |---|---|
@@ -209,6 +214,7 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 | `docs/images/modules.png` | `docs/diagrams/modules.json` |
 | `docs/images/database-erd.png` | `docs/diagrams/database-erd.json` |
 | `docs/images/production-history-erd.png` | `docs/diagrams/production-history-erd.json` |
+| `docs/images/authentication-erd.png` | `docs/diagrams/authentication-erd.json` |
 
 1. 安裝 Archify（需要 Node.js 18 以上與 Chrome，只需一次）：
 
@@ -236,7 +242,8 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 - **新增警報種類**：CNC 修改 `PlcSimulator/Simulation/CncProfile.cs` 的 `Alarms`，畫面會自動列出，並更新 [api.md](api.md)；ITRI 修改 `ItriCncSimulator/Models/AlarmType.cs` 的 `All`，並更新 `DeviceContracts.cs` 的欄位說明與 [api.md](api.md)。
 - **新增 ITRI 的 MQTT 欄位**：修改 `ItriCncSimulator/Models/ITRI/Controller.cs`、`Device.BuildPayload` 與 `TopicMessageBuilder`，並更新 [api.md](api.md) 的訊息格式。
 - **新增或移除模擬模組**：步驟與要修改的檔案見 [modules.md](modules.md)。
-- **新增 API**：在 `SimulatorWeb/Endpoints/` 新增 Endpoint 並設定 `Group<DevicesGroup>()`、`Group<CurrentLoopsGroup>()`、`Group<PlcsGroup>()` 或 `Group<BrokersGroup>()`，Swagger 會自動列出。
+- **新增 API**：在 `SimulatorWeb/Endpoints/` 新增 Endpoint 並設定 `Group<DevicesGroup>()`、`Group<CurrentLoopsGroup>()`、`Group<PlcsGroup>()` 或 `Group<BrokersGroup>()`，權限由 Group 決定，Swagger 會自動列出。新的 Group 要用 `Policies(...)` 指定 `SimulatorWeb/Accounts/Policies.cs` 的規則。
+- **新增頁面**：在 `.razor` 開頭加上 `@attribute [Authorize(Policy = Policies.ManageDevices)]` 等權限，並在 `TopNav.razor` 對應的 `AuthorizeView` 內加入選單。
 - **新增要存檔的欄位**：
   1. 修改 `DeviceDefinition`、`EnergyMeterDefinition`、`PlcDefinition` 或 `BrokerDefinition`，以及設備的 `ToDefinition` 與 `Restore`。
   2. 修改 `DeviceSimulator.Persistence/Entities/` 對應的類別（`Update` 與 `ToDefinition`），長度限制在 `Configurations/`。

@@ -1,6 +1,8 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -54,6 +56,7 @@ internal sealed class TestApp : WebApplicationFactory<Program>
         {
             foreach (var worker in services.Where(IsPublishWorker).ToList()) services.Remove(worker);
             services.AddSingleton<TimeProvider>(Time);
+            services.Configure<PasswordHasherOptions>(o => o.IterationCount = 1); // 每個測試都要登入，不需要真正的強度
         });
     }
 
@@ -63,20 +66,24 @@ internal sealed class TestApp : WebApplicationFactory<Program>
         type.GetGenericTypeDefinition() == typeof(PublishWorker<>);
 }
 
-/// <summary>每個測試使用全新的網站與空白資料庫</summary>
+/// <summary>每個測試使用全新的網站與空白資料庫，<see cref="Http"/> 已用管理員登入</summary>
 public abstract class ApiTest : IDisposable
 {
     private readonly ManualTime _time = new(new DateTimeOffset(2026, 1, 1, 8, 0, 0, TimeSpan.Zero));
     private readonly string _connectionString = TestDatabase.Create();
     private TestApp _app;
 
+    protected const string InitialPassword = "1234";
+    protected const string Password = "test-password";
+
     protected ApiTest()
     {
         DataDirectory = Directory.CreateTempSubdirectory("simulator-web-tests-").FullName;
         _app = new TestApp(_connectionString, DataDirectory, _time);
-        Http = NewClient();
+        Http = SignInAsync("admin", firstTime: true).GetAwaiter().GetResult();
     }
 
+    protected IServiceProvider Services => _app.Services;
     protected string DataDirectory { get; }
     protected HttpClient Http { get; private set; }
 
@@ -87,8 +94,24 @@ public abstract class ApiTest : IDisposable
     {
         _app.Dispose();
         _app = new TestApp(_connectionString, DataDirectory, _time);
-        Http = NewClient();
+        Http = SignInAsync("admin").GetAwaiter().GetResult();
     }
+
+    /// <summary>登入並回傳專用的 HttpClient</summary>
+    /// <param name="firstTime">使用初始密碼登入，並改成 <see cref="Password"/></param>
+    protected async Task<HttpClient> SignInAsync(string username, bool firstTime = false)
+    {
+        var http = NewClient();
+        using var login = await LoginAsync(http, username, firstTime ? InitialPassword : Password);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        if (!firstTime) return http;
+        using var change = await http.PostAsJsonAsync("/api/auth/change-password", new { currentPassword = InitialPassword, newPassword = Password });
+        Assert.Equal(HttpStatusCode.NoContent, change.StatusCode);
+        return http;
+    }
+
+    protected static Task<HttpResponseMessage> LoginAsync(HttpClient http, string username, string password) =>
+        http.PostAsJsonAsync("/api/auth/login", new { username, password });
 
     protected async Task<JsonElement> GetJson(string url) => await Http.GetFromJsonAsync<JsonElement>(url);
 
@@ -109,7 +132,8 @@ public abstract class ApiTest : IDisposable
 
     protected static string? Text(JsonElement json, string property) => json.GetProperty(property).GetString();
 
-    private HttpClient NewClient() => _app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+    /// <summary>沒有登入的 HttpClient</summary>
+    protected HttpClient NewClient() => _app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
     public void Dispose()
     {

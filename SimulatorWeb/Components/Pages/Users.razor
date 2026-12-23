@@ -1,0 +1,240 @@
+@page "/users"
+@attribute [Authorize(Policy = Policies.ManageUsers)]
+@inherits LivePageBase
+@inject UserManager Accounts
+@inject TimeProvider Clock
+@inject ToastService Toasts
+
+<PageTitle>帳號管理 - DeviceSimulator</PageTitle>
+
+<div class="container">
+
+<header class="page-header">
+    <div>
+        <h1>帳號管理</h1>
+        <p class="muted">管理可以登入的帳號與角色。戰情看板不用登入。</p>
+    </div>
+    <div class="header-actions">
+        <button class="primary" @onclick="OpenAdd">＋ 新增帳號</button>
+    </div>
+</header>
+
+<section class="card">
+    <div class="table-wrap">
+        <table class="devices responsive no-check">
+            <thead>
+                <tr><th>帳號</th><th>名稱</th><th>角色</th><th>狀態</th><th>最近登入</th><th>操作</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var u in _users)
+                {
+                    <tr class="@(u.Id == HighlightId ? "highlight" : null)" @key="u.Id">
+                        <td data-label="帳號"><span class="name">@u.Username</span></td>
+                        <td data-label="名稱">@u.DisplayName</td>
+                        <td data-label="角色">@u.Role.ToText()</td>
+                        <td data-label="狀態">
+                            @if (!u.IsEnabled) { <span class="badge idle">停用</span> }
+                            else if (IsLocked(u)) { <span class="badge paused">鎖定到 @u.LockedUntil!.Value.ToLocalTime().ToString("HH:mm")</span> }
+                            else { <span class="badge running">啟用</span> }
+                            @if (u.MustChangePassword) { <span class="tag">尚未修改密碼</span> }
+                        </td>
+                        <td data-label="最近登入">@(u.LastLoginAt?.ToLocalTime().ToString("MM/dd HH:mm") ?? "—")</td>
+                        <td class="col-actions">
+                            <div class="row-actions">
+                                <button class="link" @onclick="() => OpenEdit(u)">編輯</button>
+                                @if (u.Id == _me)
+                                {
+                                    <a class="small" href="change-password?returnUrl=/users">修改密碼</a>
+                                }
+                                else
+                                {
+                                    <button class="link" @onclick="() => _confirm = new(ConfirmKind.ResetPassword, u)">重設密碼</button>
+                                    @if (IsLocked(u)) { <button class="link" @onclick="() => Unlock(u)">解除鎖定</button> }
+                                    @if (u.IsEnabled) { <button class="link" @onclick="() => _confirm = new(ConfirmKind.Disable, u)">停用</button> }
+                                    else { <button class="link" @onclick="() => Enable(u)">啟用</button> }
+                                    <button class="link danger-text" @onclick="() => _confirm = new(ConfirmKind.Delete, u)">刪除</button>
+                                }
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+</div>
+
+<Modal Open="_formOpen" Title="@(_editing is null ? "新增帳號" : $"編輯 {_editing.Username}")" OnClose="() => _formOpen = false">
+    <form class="modal-form" @onsubmit="Submit">
+        @if (_editing is null)
+        {
+            <label>
+                <span>帳號</span>
+                <input @bind="_form.Username" autocomplete="off" autocapitalize="none" placeholder="例：line2" />
+                <small class="hint">英文字母、數字、點、底線或減號，建立後不能修改</small>
+            </label>
+        }
+        <label>
+            <span>名稱</span>
+            <input @bind="_form.DisplayName" autocomplete="off" maxlength="@AccountRules.MaxNameLength" placeholder="例：二線工程師" />
+        </label>
+        <label>
+            <span>角色</span>
+            <select @bind="_form.Role">
+                <option value="@UserRole.Engineer">設備工程師：管理設備與 MQTT 連線</option>
+                <option value="@UserRole.Admin">管理員：全部功能，包含歷史數據與帳號</option>
+            </select>
+            @if (_editing is not null) { <small class="hint">改變角色後，對方要重新登入</small> }
+        </label>
+        @if (_formError is not null)
+        {
+            <p class="form-error" role="alert">@_formError</p>
+        }
+        <div class="modal-actions">
+            <button type="button" @onclick="() => _formOpen = false">取消</button>
+            <button type="submit" class="primary" disabled="@_busy">@(_editing is null ? "新增" : "儲存")</button>
+        </div>
+    </form>
+</Modal>
+
+<Modal Open="_confirm is not null" Title="@ConfirmTitle" OnClose="() => _confirm = null">
+    <p>@ConfirmText</p>
+    <div class="modal-actions">
+        <button type="button" @onclick="() => _confirm = null">取消</button>
+        <button type="button" class="@(_confirm?.Kind == ConfirmKind.ResetPassword ? "primary" : "danger")" disabled="@_busy" @onclick="Confirm">@ConfirmTitle</button>
+    </div>
+</Modal>
+
+<Modal Open="_newPassword is not null" Title="新密碼" OnClose="() => _newPassword = null">
+    <p>請把這組密碼交給 <strong>@_newPassword?.Username</strong>。關閉後無法再查看，對方登入後必須修改。</p>
+    <div class="topic-preview-box"><code class="new-password">@_newPassword?.Password</code></div>
+    <div class="modal-actions">
+        <button type="button" class="primary" @onclick="() => _newPassword = null">我已記下</button>
+    </div>
+</Modal>
+
+@code {
+    private enum ConfirmKind { ResetPassword, Disable, Delete }
+    private sealed record Confirmation(ConfirmKind Kind, UserSnapshot User);
+    private sealed record NewPassword(string Username, string Password);
+
+    private sealed class UserForm
+    {
+        public string? Username { get; set; }
+        public string? DisplayName { get; set; }
+        public UserRole Role { get; set; } = UserRole.Engineer;
+    }
+
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private IReadOnlyList<UserSnapshot> _users = [];
+    private Guid _me;
+    private bool _formOpen, _busy;
+    private UserForm _form = new();
+    private UserSnapshot? _editing;
+    private string? _formError;
+    private Confirmation? _confirm;
+    private NewPassword? _newPassword;
+
+    private string ConfirmTitle => _confirm?.Kind switch
+    {
+        ConfirmKind.ResetPassword => "重設密碼",
+        ConfirmKind.Disable => "停用",
+        _ => "刪除"
+    };
+
+    private string ConfirmText => _confirm switch
+    {
+        { Kind: ConfirmKind.ResetPassword, User: var u } => $"系統會產生新的密碼，{u.Username} 要用新密碼重新登入。",
+        { Kind: ConfirmKind.Disable, User: var u } => $"停用後，{u.Username} 不能登入，已開啟的畫面最慢 1 分鐘後失效。之後可以再啟用。",
+        { User: var u } => $"確定要刪除帳號 {u.Username} 嗎？此動作無法復原。",
+        _ => ""
+    };
+
+    protected override void Refresh() => _users = Accounts.GetAll();
+
+    protected override async Task OnParametersSetAsync() => _me = AccountPrincipal.IdOf((await AuthState).User) ?? Guid.Empty;
+
+    private bool IsLocked(UserSnapshot u) => u.LockedUntil > Clock.GetUtcNow();
+
+    private void OpenAdd()
+    {
+        _editing = null;
+        _form = new();
+        _formError = null;
+        _formOpen = true;
+    }
+
+    private void OpenEdit(UserSnapshot u)
+    {
+        _editing = u;
+        _form = new() { DisplayName = u.DisplayName, Role = u.Role };
+        _formError = null;
+        _formOpen = true;
+    }
+
+    private async Task Submit()
+    {
+        var result = await Run(_editing is { } u
+            ? Accounts.UpdateAsync(u.Id, _form.DisplayName, _form.Role)
+            : Accounts.AddAsync(_form.Username, _form.DisplayName, _form.Role));
+        if (result.User is not { } saved)
+        {
+            _formError = ErrorOf(result);
+            return;
+        }
+        _formOpen = false;
+        Toasts.Success(_editing is null ? $"已新增帳號 {saved.Username}" : $"已儲存 {saved.Username}");
+        ShowPassword(result);
+        Highlight(saved.Id);
+    }
+
+    private Task Unlock(UserSnapshot u) => Apply(Accounts.UnlockAsync(u.Id), u.Id, $"已解除 {u.Username} 的鎖定");
+
+    private Task Enable(UserSnapshot u) => Apply(Accounts.SetEnabledAsync(u.Id, true, _me), u.Id, $"已啟用 {u.Username}");
+
+    private async Task Confirm()
+    {
+        if (_confirm is not { } confirm) return;
+        var (id, name) = (confirm.User.Id, confirm.User.Username);
+        _confirm = null;
+        await (confirm.Kind switch
+        {
+            ConfirmKind.ResetPassword => Apply(Accounts.ResetPasswordAsync(id), id, $"已重設 {name} 的密碼"),
+            ConfirmKind.Disable => Apply(Accounts.SetEnabledAsync(id, false, _me), id, $"已停用 {name}"),
+            _ => Apply(Accounts.RemoveAsync(id, _me), id, $"已刪除 {name}")
+        });
+    }
+
+    private async Task Apply(Task<UserResult> action, Guid id, string message)
+    {
+        var result = await Run(action);
+        if (result.User is null)
+        {
+            Toasts.Error(ErrorOf(result));
+            return;
+        }
+        Toasts.Success(message);
+        ShowPassword(result);
+        Highlight(id);
+    }
+
+    private async Task<UserResult> Run(Task<UserResult> action)
+    {
+        _busy = true;
+        try { return await action; }
+        finally
+        {
+            _busy = false;
+            Refresh();
+        }
+    }
+
+    private void ShowPassword(UserResult result)
+    {
+        if (result is { User: { } user, Password: { } password }) _newPassword = new(user.Username, password);
+    }
+
+    private static string ErrorOf(UserResult result) => result.Error ?? "帳號已被刪除";
+}

@@ -4,17 +4,18 @@ using EnergyMeterSimulator.Simulation;
 using FastEndpoints;
 using Microsoft.Extensions.Options;
 using MqttBrokerManagement;
+using SimulatorWeb.Accounts;
 
 namespace SimulatorWeb.Endpoints.CurrentLoops;
 
-/// <summary>所有電流環 API 共用：路由 /api/power-analyzers（舊網址 /api/current-loops 由 Program.cs 改寫過來）、Swagger 標籤、不需登入</summary>
+/// <summary>所有電流環 API 共用：路由 /api/power-analyzers（舊網址 /api/current-loops 由 Program.cs 改寫過來）、Swagger 標籤、需要「管理設備」權限</summary>
 public sealed class CurrentLoopsGroup : Group
 {
     public CurrentLoopsGroup()
     {
         Configure("power-analyzers", ep =>
         {
-            ep.AllowAnonymous();
+            ep.Policies(Policies.ManageDevices);
             ep.Description(d => d.WithTags("PowerAnalyzers"));
         });
     }

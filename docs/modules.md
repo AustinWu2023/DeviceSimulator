@@ -209,7 +209,7 @@ docker build -t mockcncserver:dev .
 兩個都成功後，**用本機的 MQTT Broker**（見 [development.md](development.md#使用-aspire-執行建議)）啟動並確認：
 
 - 選單與戰情看板的頁籤正確，每個頁面都能開啟。
-- `/swagger` 的 API 清單正確，`/api/status` 有回應。
+- 登入後，`/swagger` 的 API 清單正確，`/api/status` 有回應。
 - 新增模組時：能新增設備、收到 MQTT 訊息；重啟後設備還在；使用中的 MQTT 連線不能刪除。
 - 移除模組時：其他模組的設備與發送不受影響。
 

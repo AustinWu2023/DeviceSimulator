@@ -1,3 +1,4 @@
 @page "/plcs"
+@attribute [Authorize(Policy = Policies.ManageDevices)]
 
 <PlcListView Cnc="false" />

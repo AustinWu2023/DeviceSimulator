@@ -16,6 +16,7 @@
 - **戰情看板**：ITRI 設備、CNC、PLC 與電流環的即時 KPI 與卡片，電流環有最近 5 分鐘的電流曲線，支援篩選、色調切換與全螢幕。
 - **生產紀錄**：自動記錄 ITRI 設備與 CNC 每次生產的時間、產量、暫停與警報，刪除設備後仍可查詢。
 - **設備數據**（選用）：把每次發送的數值存進 InfluxDB 3，保留 30 天，可查看趨勢圖。
+- **登入與權限**：管理員、設備工程師兩種帳號，戰情看板免登入。
 - **REST API**：FastEndpoints + Swagger，與 Web UI 即時同步。
 - 設備與連線設定存在 PostgreSQL，重啟後還原；第一次啟動會建立範例設備（預設不發送）。
 - 可擴充其他種類的設備，做法見 [docs/modules.md](docs/modules.md)。
@@ -42,8 +43,20 @@ make ENV=dev VERSION=0.0.1 build
 make ENV=dev VERSION=0.0.1 up
 ```
 
-開啟 `http://<host>:9200`，畫面上已有範例設備，開啟「發送」即可；也可以到 ITRI CNC 頁按「＋ 新增設備」→「開始」。
+開啟 `http://<host>:9200`，戰情看板不用登入就能看。其他頁面請用[預設帳號](#預設帳號)登入。到 ITRI CNC 頁開啟範例設備的「發送」即可；也可以到 ITRI CNC 頁按「＋ 新增設備」→「開始」。
 停止：`make ENV=dev VERSION=0.0.1 down`。本機開發可用 Aspire 啟動網站，資料庫與 Broker 會連到你已有的服務，沒有設定時自動啟動，請見 [docs/development.md](docs/development.md)。
+
+## 預設帳號
+
+第一次啟動時自動建立，首次登入必須修改密碼（至少 8 個字元）：
+
+| 帳號 | 初始密碼 | 角色 | 可以使用 |
+|---|---|---|---|
+| 不用登入 | – | 訪客 | 戰情看板 |
+| `engineer` | `1234` | 設備工程師 | 戰情看板、設備、MQTT 連線、API 文件 |
+| `admin` | `1234` | 管理員 | 全部，包含歷史數據與帳號管理 |
+
+部署後請立刻登入並修改兩個帳號的密碼，改完之前連得到網站的人都能登入。忘記密碼時見 [docs/operations.md](docs/operations.md#帳號與登入)。
 
 ## 文件
 
@@ -54,6 +67,7 @@ make ENV=dev VERSION=0.0.1 up
 | **新增、修改或移除模擬模組（要改哪裡）** | [docs/modules.md](docs/modules.md) |
 | 資料庫設計（ER Model、初始資料） | [docs/database-design.md](docs/database-design.md) |
 | 生產紀錄與設備數據的設計 | [docs/production-history-design.md](docs/production-history-design.md) |
+| 登入、角色權限與預設帳號 | [docs/authentication-design.md](docs/authentication-design.md) |
 | REST API 與 MQTT 訊息格式 | [docs/api.md](docs/api.md) |
 | 逐步部署指南（AI 與人工共用，跨作業系統） | [docs/deploy.md](docs/deploy.md) |
 | 部署、設定、操作與故障處理 | [docs/operations.md](docs/operations.md) |

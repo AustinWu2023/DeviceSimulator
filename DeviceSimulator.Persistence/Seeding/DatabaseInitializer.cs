@@ -6,9 +6,9 @@ using Npgsql;
 
 namespace DeviceSimulator.Persistence.Seeding;
 
-/// <summary>啟動時建立或更新資料表，資料庫是空的時匯入舊的 JSON 存檔或建立範例設備</summary>
+/// <summary>啟動時建立或更新資料表與預設帳號，資料庫沒有設備時匯入舊的 JSON 存檔或建立範例設備</summary>
 internal sealed class DatabaseInitializer(
-    IDbContextFactory<SimulatorDbContext> factory, JsonImporter importer, IMachineSignals signals,
+    IDbContextFactory<SimulatorDbContext> factory, JsonImporter importer, AccountSeeder accounts, IMachineSignals signals,
     IOptions<DatabaseOptions> options, TimeProvider time, ILogger<DatabaseInitializer> logger)
 {
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(2);
@@ -17,6 +17,7 @@ internal sealed class DatabaseInitializer(
     {
         await using var db = await factory.CreateDbContextAsync(ct);
         await MigrateAsync(db, ct);
+        await accounts.SeedAsync(db, ct);
         await SeedAsync(db, ct);
     }
 
@@ -48,7 +49,7 @@ internal sealed class DatabaseInitializer(
 
     private async Task SeedAsync(SimulatorDbContext db, CancellationToken ct)
     {
-        if (await db.SeedHistories.AnyAsync(ct)) return;
+        if (await db.SeedHistories.AnyAsync(h => h.Key != SeedHistoryEntity.Accounts, ct)) return;
         if (await HasDataAsync(db, ct))
         {
             if (importer.HasFiles) logger.LogWarning("[Import] 資料庫已有設備，不匯入 JSON 存檔");

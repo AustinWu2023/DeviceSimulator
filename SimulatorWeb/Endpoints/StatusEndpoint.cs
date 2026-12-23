@@ -46,7 +46,7 @@ public sealed class StatusEndpoint(
     public override void Configure()
     {
         Get("/status");
-        AllowAnonymous();
+        Policies(SimulatorWeb.Accounts.Policies.ManageDevices);
         Description(d => d.WithTags("Status"));
         Summary(s => s.Summary = "服務狀態（MQTT 連線、設備數量）");
     }

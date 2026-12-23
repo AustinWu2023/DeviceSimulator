@@ -1,5 +1,6 @@
 using FastEndpoints;
 using MqttBrokerManagement;
+using SimulatorWeb.Accounts;
 
 namespace SimulatorWeb.Endpoints.Brokers;
 
@@ -105,14 +106,14 @@ public sealed record BrokerResponse(
         b.IsSystem, b.IsConnected, b.LastError, b.ConnectedSince, deviceCount);
 }
 
-/// <summary>所有 MQTT 連線 API 共用：路由 /api/mqtt-brokers（舊網址 /api/brokers 由 Program.cs 改寫過來）、Swagger 標籤、不需登入</summary>
+/// <summary>所有 MQTT 連線 API 共用：路由 /api/mqtt-brokers（舊網址 /api/brokers 由 Program.cs 改寫過來）、Swagger 標籤、需要「管理設備」權限</summary>
 public sealed class BrokersGroup : Group
 {
     public BrokersGroup()
     {
         Configure("mqtt-brokers", ep =>
         {
-            ep.AllowAnonymous();
+            ep.Policies(Policies.ManageDevices);
             ep.Description(d => d.WithTags("MqttBrokers"));
         });
     }

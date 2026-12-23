@@ -6,6 +6,8 @@ using EnergyMeterSimulator;
 using FastEndpoints;
 using FastEndpoints.Swagger;
 using ItriCncSimulator;
+using Microsoft.AspNetCore.Authentication;
+using SimulatorWeb.Accounts;
 using SimulatorWeb.Components;
 using MqttBrokerManagement;
 using PlcSimulator;
@@ -35,11 +37,14 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 builder.Services.AddScoped<SimulatorWeb.Components.Shared.ToastService>();
 
+// 登入與角色權限
+builder.Services.AddAccountAuthentication();
+
 // REST API（FastEndpoints）+ Swagger 文件
 builder.Services.AddFastEndpoints()
     .SwaggerDocument(o =>
     {
-        o.EnableJWTBearerAuth = false; // 目前不需登入
+        o.EnableJWTBearerAuth = false; // 使用 Cookie 登入
         o.AutoTagPathSegmentIndex = 0; // 標籤由各端點自行指定
         o.ShortSchemaNames = true;
         o.DocumentSettings = s =>
@@ -52,7 +57,7 @@ builder.Services.AddFastEndpoints()
 
 var app = builder.Build();
 
-// 建立或更新資料表、匯入舊的 JSON 存檔、建立範例設備。連不上資料庫時停止啟動。
+// 建立或更新資料表、匯入舊的 JSON 存檔、建立預設帳號與範例設備。連不上資料庫時停止啟動。
 // 必須是第一步：下面的 UseFastEndpoints 會建立各個 Manager，並載入設備
 await app.Services.InitializeDatabaseAsync();
 
@@ -64,8 +69,12 @@ app.UseRewriter(new RewriteOptions()
     .AddRewrite(@"^api/brokers(/.*)?$", "api/mqtt-brokers$1", skipRemainingRules: true));
 app.UseRouting();
 
+// 沒有設定權限的網址都要登入。Swagger 沒有自己的路由，也由這裡擋下，所以必須在它之前
+app.UseAuthentication();
+app.UseAuthorization();
+
 app.UseAntiforgery();
-app.MapStaticAssets(); // .NET 9+：靜態檔帶指紋與壓縮
+app.MapStaticAssets().AllowAnonymous(); // .NET 9+：靜態檔帶指紋與壓縮
 
 // API：/api/...，Swagger UI：/swagger
 app.UseFastEndpoints(c =>
@@ -80,14 +89,22 @@ app.UseFastEndpoints(c =>
 app.MapDefaultEndpoints();
 
 // 戰情看板已改為首頁，保留舊網址給既有書籤使用
-app.MapGet("/dashboard", () => Results.Redirect("/")).ExcludeFromDescription();
+app.MapGet("/dashboard", () => Results.Redirect("/")).AllowAnonymous().ExcludeFromDescription();
 
 // 頁面改名，保留舊網址給既有書籤使用
 app.MapGet("/current-loops", () => Results.Redirect("/power-analyzers")).ExcludeFromDescription();
 app.MapGet("/brokers", () => Results.Redirect("/mqtt-brokers")).ExcludeFromDescription();
 
+// 登出。Cookie 是 SameSite=Lax，不需要防偽權杖
+app.MapPost("/logout", async (HttpContext http) =>
+{
+    await http.SignOutAsync();
+    return Results.Redirect("/");
+}).AllowAnonymous().ExcludeFromDescription();
+
 app.MapRazorComponents<App>()
-    .AddInteractiveServerRenderMode();
+    .AddInteractiveServerRenderMode()
+    .AllowFrameworkFiles();
 
 //如需除錯，可取消註解下列兩行，輸出目前的設定內容
 // var cfgDump = ((IConfigurationRoot)app.Services.GetRequiredService<IConfiguration>()).GetDebugView();

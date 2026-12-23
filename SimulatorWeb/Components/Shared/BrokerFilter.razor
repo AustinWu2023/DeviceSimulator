@@ -5,13 +5,16 @@
         <option value="">所有 MQTT 連線</option>
         @foreach (var b in Brokers)
         {
-            <option value="@b.Id">@b.Name · @b.Host</option>
+            <option value="@b.Id">@(ShowHost ? $"{b.Name} · {b.Host}" : b.Name)</option>
         }
     </select>
 }
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<BrokerSnapshot> Brokers { get; set; } = [];
+
+    /// <summary>是否顯示 Broker 位址，訪客不顯示</summary>
+    [Parameter] public bool ShowHost { get; set; }
 
     /// <summary>選取的連線 Id，空字串代表全部</summary>
     [Parameter] public string Value { get; set; } = "";

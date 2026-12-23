@@ -1,4 +1,5 @@
 @page "/telemetry"
+@attribute [Authorize(Policy = Policies.ViewHistory)]
 @inject DeviceManager Devices
 @inject EnergyMeterManager Meters
 @inject PlcManager Plcs

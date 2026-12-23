@@ -213,6 +213,27 @@ td .badge.alarm { margin-top: 4px; }
 .nav-mqtt .icon { margin-right: 4px; color: var(--good); font-size: .75rem; }
 .top-nav a.nav-mqtt.critical, .nav-mqtt.critical .icon { color: #ff8a80; }
 .nav-toggle, .nav-menu-only { display: none; }
+.top-nav a.nav-login { color: #fff; background: var(--primary); font-weight: 600; }
+.top-nav a.nav-login:hover { background: var(--primary-hover); }
+.user-menu { position: relative; }
+.user-menu .user-button { border: none; background: none; color: #efefef; padding: 7px 12px; font-size: .9rem; }
+.user-menu .user-button:hover:not(:disabled) { background: #2a2a2a; }
+.user-name { max-width: 8em; overflow: hidden; text-overflow: ellipsis; }
+.user-role { padding: 1px 9px; border: 1px solid #4a4a4a; border-radius: 999px; color: #cbd5e1; font-size: .75rem; }
+.user-options { position: absolute; right: 0; top: calc(100% + 6px); z-index: 61; min-width: 140px; padding: 4px; display: flex; flex-direction: column; gap: 2px; background: #191919; border: 1px solid #3a3a3a; border-radius: var(--radius); box-shadow: var(--shadow-lg); }
+.user-options form { display: flex; }
+.user-options button { flex: 1; justify-content: flex-start; padding: 7px 12px; border: none; background: none; color: #a3a3a3; font-size: .9rem; }
+.user-options button:hover:not(:disabled) { color: #efefef; background: #2a2a2a; }
+
+/* 登入與修改密碼 */
+.account-page { display: grid; place-items: center; min-height: 100vh; padding: 24px 16px; }
+.account-card { width: min(360px, 100%); padding: 32px; }
+.account-card h1 { font-size: 1.4rem; }
+.account-card > p.muted { margin: 4px 0 24px; }
+.account-card button.primary { min-height: 36px; }
+.account-link { margin: 18px 0 0; text-align: center; font-size: .875rem; }
+.account-link a { text-decoration: none; }
+.new-password { font-size: 1.15rem; user-select: all; }
 
 /* 頁首 */
 .page-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
@@ -245,6 +266,8 @@ th.col-actions, td.col-actions { text-align: left; width: 1%; }
 .topic { color: var(--muted); }
 .broker-name { white-space: nowrap; }
 .broker-name > span { margin-right: 6px; }
+.row-actions > a { text-decoration: none; }
+.row-actions > a:hover { text-decoration: underline; }
 .row-actions { display: inline-flex; align-items: center; gap: 4px; }
 .row-actions > button { padding-left: 10px; padding-right: 10px; }
 .row-actions > button.start, .row-actions > button.pause { min-width: 72px; }
@@ -471,7 +494,7 @@ table.devices tr.off > td:not(.col-check):not(.col-actions):not([data-label="發
 }
 
 /* 選單放不下時收成按鈕，展開後沿用同樣的分組 */
-@media (max-width: 1100px) {
+@media (max-width: 1320px) {
     .nav-menu { display: none; position: absolute; top: 100%; left: 0; right: 0; flex-direction: column; align-items: stretch; padding: 8px 14px 14px; background: #191919; border-bottom: 1px solid #303030; box-shadow: var(--shadow-lg); max-height: calc(100vh - var(--nav-h)); overflow-y: auto; }
     .nav-menu.open { display: flex; }
     .nav-group { flex-direction: column; align-items: stretch; }
@@ -479,7 +502,7 @@ table.devices tr.off > td:not(.col-check):not(.col-actions):not([data-label="發
     .nav-label { padding: 4px 12px; }
     .nav-menu a { padding: 11px 12px; }
     .nav-menu-only { display: flex; }
-    .nav-api { display: none; }
+    .nav-wide { display: none; }
     .nav-toggle { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; color: #efefef; background: none; border: 1px solid #3a3a3a; font-size: 1.1rem; }
     .top-nav .nav-toggle:hover { background: #2a2a2a; }
     .nav-backdrop { position: fixed; inset: 0; z-index: 49; }
@@ -498,6 +521,7 @@ table.devices tr.off > td:not(.col-check):not(.col-actions):not([data-label="發
         position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px;
         padding: 14px 14px 14px 46px; border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 10px;
     }
+    table.responsive.no-check > tbody > tr { padding-left: 14px !important; }
     table.responsive > tbody > tr > td { border: none !important; padding: 0 !important; background: none !important; text-align: left; }
     table.responsive td.col-check { position: absolute; left: 16px; top: 17px; width: auto; }
     table.responsive td[data-label="設備"] { grid-column: 1 / -1; }
@@ -516,7 +540,10 @@ table.devices tr.off > td:not(.col-check):not(.col-actions):not([data-label="發
 
 @media (max-width: 640px) {
     .container { padding: 20px 14px 40px; }
-    .top-nav { padding: 0 14px; }
+    .top-nav { padding: 0 14px; gap: 4px; }
+    .top-nav .nav-mqtt, .user-menu .user-button { padding: 7px 6px; }
+    .nav-mqtt-detail, .user-role { display: none; }
+    .user-name { max-width: 5em; }
     .kpi-row { grid-template-columns: repeat(2, 1fr); }
     .dashboard { padding: 20px 14px; }
     .broker-grid { grid-template-columns: 1fr; }

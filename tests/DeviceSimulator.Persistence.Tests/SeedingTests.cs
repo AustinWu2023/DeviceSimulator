@@ -20,7 +20,7 @@ public sealed class SeedingTests : DatabaseTest
     private string[] Keys()
     {
         using var db = NewContext(NewServices());
-        return [.. db.SeedHistories.Select(h => h.Key)];
+        return [.. db.SeedHistories.Select(h => h.Key).OrderBy(k => k)];
     }
 
     // ---------- 範例設備 ----------
@@ -56,7 +56,7 @@ public sealed class SeedingTests : DatabaseTest
 
         await NewServices().InitializeDatabaseAsync();
         Assert.Empty(NewStore<DeviceDefinition>().Load());
-        Assert.Equal(["demo-v1"], Keys());
+        Assert.Equal(["accounts-v1", "demo-v1"], Keys());
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public sealed class SeedingTests : DatabaseTest
     {
         await NewServices(("Database:SeedDemoData", "false")).InitializeDatabaseAsync();
         Assert.Empty(NewStore<DeviceDefinition>().Load());
-        Assert.Empty(Keys());
+        Assert.Equal(["accounts-v1"], Keys()); // 帳號仍要建立，否則沒有人能登入
     }
 
     // ---------- 匯入 JSON ----------
@@ -109,7 +109,7 @@ public sealed class SeedingTests : DatabaseTest
         Assert.False(File.Exists(Path.Combine(data, "brokers.json")));
         Assert.Equal(4, Directory.GetFiles(data, "*.json.migrated-*").Length);
         Assert.Single(Directory.GetDirectories(data, "devices.migrated-*"));
-        Assert.Equal(["json-import"], Keys()); // 不會再加入範例設備
+        Assert.Equal(["accounts-v1", "json-import"], Keys()); // 不會再加入範例設備
 
         WriteJson("brokers.json", "[]");
         await NewServices().InitializeDatabaseAsync();

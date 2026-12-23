@@ -23,6 +23,8 @@ public class ApiContractTests : ApiTest
             "DELETE /api/mqtt-brokers/{id}",
             "DELETE /api/plcs/{id}",
             "DELETE /api/power-analyzers/{id}",
+            "DELETE /api/users/{id}",
+            "GET /api/auth/me",
             "GET /api/devices",
             "GET /api/devices/{id}",
             "GET /api/mqtt-brokers",
@@ -36,6 +38,10 @@ public class ApiContractTests : ApiTest
             "GET /api/status",
             "GET /api/telemetry/{sourceId}",
             "GET /api/telemetry/{sourceId}/metrics",
+            "GET /api/users",
+            "POST /api/auth/change-password",
+            "POST /api/auth/login",
+            "POST /api/auth/logout",
             "POST /api/devices",
             "POST /api/devices/{id}/alarm",
             "POST /api/devices/{id}/clear-alarm",
@@ -57,10 +63,16 @@ public class ApiContractTests : ApiTest
             "POST /api/power-analyzers/{id}/off",
             "POST /api/power-analyzers/{id}/run",
             "POST /api/power-analyzers/{id}/standby",
+            "POST /api/users",
+            "POST /api/users/{id}/disable",
+            "POST /api/users/{id}/enable",
+            "POST /api/users/{id}/reset-password",
+            "POST /api/users/{id}/unlock",
             "PUT /api/devices/{id}",
             "PUT /api/mqtt-brokers/{id}",
             "PUT /api/plcs/{id}",
-            "PUT /api/power-analyzers/{id}"
+            "PUT /api/power-analyzers/{id}",
+            "PUT /api/users/{id}"
         ], routes.Order(StringComparer.Ordinal));
     }
 
@@ -98,6 +110,7 @@ public class ApiContractTests : ApiTest
     [InlineData("/cncs")]
     [InlineData("/plcs")]
     [InlineData("/mqtt-brokers")]
+    [InlineData("/users")]
     public async Task Pages_open(string url)
     {
         await Post("/api/devices", 201, new { name = "CNC-01" });

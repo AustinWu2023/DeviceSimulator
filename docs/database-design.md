@@ -9,8 +9,8 @@ EF Core 的程式在 `DeviceSimulator.Persistence/`。
 | 資料庫名稱 | **`device_simulator`** |
 | 資料庫 | PostgreSQL 17（用到「空值也視為重複」的唯一索引，最低需要 15） |
 | 存取方式 | EF Core 10，Code First + Migration |
-| 資料表 | 10 張：MQTT 連線 1、ITRI 2、電流環 1、PLC 3、生產紀錄 2、系統 1 |
-| 初始資料 | 第一次啟動時自動建立範例設備，預設不發送 |
+| 資料表 | 11 張：MQTT 連線 1、ITRI 2、電流環 1、PLC 3、生產紀錄 2、帳號 1、系統 1 |
+| 初始資料 | 第一次啟動時自動建立預設帳號與範例設備，設備預設不發送 |
 
 名稱和專案一致，用小寫加底線是因為 PostgreSQL 會把沒加引號的名稱轉成小寫。環境用不同的伺服器或資料庫區分，例如測試用 `device_simulator_test`。
 
@@ -27,7 +27,7 @@ EF Core 的程式在 `DeviceSimulator.Persistence/`。
 | `plcs` → `plc_tags` | 一對多 | 一併刪除 |
 | `plcs` → `cnc_states` | 一對零或一，只有 CNC 類別才有 | 一併刪除 |
 
-生產紀錄的兩張表（`production_runs`、`production_run_events`）不在上圖，欄位、索引與 ER 圖見 [production-history-design.md](production-history-design.md)。
+生產紀錄的兩張表（`production_runs`、`production_run_events`）不在上圖，欄位、索引與 ER 圖見 [production-history-design.md](production-history-design.md)。帳號 `users` 和其他表沒有關聯，見 [authentication-design.md](authentication-design.md#er-model)。
 
 ## 設計重點
 
@@ -183,7 +183,7 @@ CNC 類別才有，與 `plcs` 一對一。
 
 | 欄位 | 型別 | 鍵 | 可空 | 說明 |
 |---|---|---|---|---|
-| `key` | `varchar(100)` | PK |  | 例：demo-v1、json-import |
+| `key` | `varchar(100)` | PK |  | demo-v1、json-import、accounts-v1 |
 | `applied_at` | `timestamptz` |  |  | 執行時間（UTC） |
 
 ### 索引與限制
@@ -216,7 +216,8 @@ DeviceSimulator.Persistence/
 ├─ Configurations/    # 每張表一個 IEntityTypeConfiguration
 ├─ Migrations/        # 由工具產生，要進版控
 ├─ Stores/            # 存檔介面的實作，共用流程在 EfStore
-└─ Seeding/           # 更新資料表、JSON 匯入、範例設備
+├─ Accounts/          # 登入與帳號管理
+└─ Seeding/           # 更新資料表、預設帳號、JSON 匯入、範例設備
 ```
 
 | 套件 | 版本 |
@@ -248,6 +249,7 @@ classDiagram
         bool PublishEnabled
     }
     BaseEntity <|-- MqttBrokerEntity
+    BaseEntity <|-- UserEntity
     BaseEntity <|-- SourceEntity
     SourceEntity <|-- ItriDeviceEntity
     SourceEntity <|-- EnergyMeterEntity
@@ -291,7 +293,8 @@ dotnet ef migrations add AddSomething --project DeviceSimulator.Persistence
 ```mermaid
 flowchart TD
     Start["啟動"] --> Migrate["套用 Migration<br/>建立或更新資料表"]
-    Migrate --> Any{"seed_histories<br/>有紀錄？"}
+    Migrate --> Accounts["還沒建立過帳號時<br/>建立 admin、engineer<br/>記錄 accounts-v1"]
+    Accounts --> Any{"有匯入或範例<br/>設備的紀錄？"}
     Any -- "有" --> Load["載入設備，開始模擬"]
     Any -- "沒有" --> Data{"已有設備<br/>或連線？"}
     Data -- "有" --> Load
@@ -306,6 +309,7 @@ flowchart TD
 
 - **已經在用的人**：自動匯入原本的 JSON，設備 Id、件數與用電量不變，不會加入範例。
 - **第一次使用的人**：直接看到範例設備。
+- **預設帳號和設備分開判斷**：已經在用的資料庫更新後也會建立帳號，之後刪除就不會再出現。
 - **刪掉範例後重啟**：不會再加回來，因為 `seed_histories` 已有紀錄。
 - 匯入或建立範例和寫入紀錄在同一個交易中，中途失敗會全部取消，下次啟動再試。JSON 檔等交易成功後才改名。
 - JSON 中有內容不正確的項目（格式錯誤、Topic 重複、連線不存在等）時，只略過那一筆並記錄錯誤，原始檔案都會保留。

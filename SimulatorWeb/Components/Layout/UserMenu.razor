@@ -1,0 +1,29 @@
+@* 登入者的名稱與角色，點開有修改密碼與登出 *@
+<div class="user-menu" @onkeydown="OnKeyDown">
+    <button type="button" class="user-button" aria-haspopup="true" aria-expanded="@(_open ? "true" : "false")" @onclick="() => _open = !_open">
+        <span class="user-name">@User.Identity?.Name</span>
+        <span class="user-role">@Role</span>
+        <span aria-hidden="true">▾</span>
+    </button>
+    @if (_open)
+    {
+        <div class="menu-backdrop" @onclick="() => _open = false"></div>
+        <div class="user-options">
+            <a href="change-password">修改密碼</a>
+            <form method="post" action="logout"><button type="submit">登出</button></form>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ClaimsPrincipal User { get; set; } = default!;
+
+    private bool _open;
+
+    private string Role => Enum.TryParse<UserRole>(User.FindFirstValue(ClaimTypes.Role), out var role) ? role.ToText() : "";
+
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") _open = false;
+    }
+}

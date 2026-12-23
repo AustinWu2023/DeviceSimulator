@@ -1,16 +1,17 @@
 using DeviceSimulator.Telemetry;
 using FastEndpoints;
+using SimulatorWeb.Accounts;
 
 namespace SimulatorWeb.Endpoints.Telemetry;
 
-/// <summary>設備數據 API 共用：路由 /api/telemetry、Swagger 標籤、不需登入。只能查詢</summary>
+/// <summary>設備數據 API 共用：路由 /api/telemetry、Swagger 標籤、需要「歷史」權限。只能查詢</summary>
 public sealed class TelemetryGroup : Group
 {
     public TelemetryGroup()
     {
         Configure("telemetry", ep =>
         {
-            ep.AllowAnonymous();
+            ep.Policies(Policies.ViewHistory);
             ep.Description(d => d.WithTags("Telemetry").Produces(503));
         });
     }

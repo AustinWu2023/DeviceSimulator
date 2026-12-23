@@ -5,6 +5,7 @@ public sealed class SeedHistoryEntity
 {
     public const string JsonImport = "json-import";
     public const string Demo = "demo-v1";
+    public const string Accounts = "accounts-v1";
 
     private SeedHistoryEntity() { }
 
