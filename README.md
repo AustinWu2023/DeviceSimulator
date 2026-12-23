@@ -13,7 +13,7 @@
 - **PLC**：自訂點位（名稱、位址、型別）與數值變化方式（固定、遞增、隨機、切換），可切換 RUN / STOP，不限廠牌；選擇 Siemens SIMATIC S7、三菱 MELSEC 或歐姆龍 SYSMAC 時會檢查位址格式。
 - **CNC**：支援 FANUC、Mazak、Siemens SINUMERIK、三菱 M80 / M800，點位可連動內建的 CNC 加工循環（主軸、進給、座標、件數、狀態訊號），並可切換加工中、進給保持、緊急停止，或挑選警報種類觸發。
 - **多 MQTT 連線**：每台設備可選擇發送到哪個 Broker，斷線自動重連。
-- **戰情看板**：ITRI 設備、電流環、CNC 與 PLC 的即時 KPI 與卡片，電流環有最近 5 分鐘的電流曲線，支援篩選、色調切換與全螢幕。
+- **戰情看板**：ITRI 設備、CNC、PLC 與電流環的即時 KPI 與卡片，電流環有最近 5 分鐘的電流曲線，支援篩選、色調切換與全螢幕。
 - **生產紀錄**：自動記錄 ITRI 設備與 CNC 每次生產的時間、產量、暫停與警報，刪除設備後仍可查詢。
 - **設備數據**（選用）：把每次發送的數值存進 InfluxDB 3，保留 30 天，可查看趨勢圖。
 - **REST API**：FastEndpoints + Swagger，與 Web UI 即時同步。
@@ -42,7 +42,7 @@ make ENV=dev VERSION=0.0.1 build
 make ENV=dev VERSION=0.0.1 up
 ```
 
-開啟 `http://<host>:9200`，畫面上已有範例設備，開啟「發送」即可；也可以到 ITRI 頁按「＋ 新增設備」→「開始」。
+開啟 `http://<host>:9200`，畫面上已有範例設備，開啟「發送」即可；也可以到 ITRI CNC 頁按「＋ 新增設備」→「開始」。
 停止：`make ENV=dev VERSION=0.0.1 down`。本機開發可用 Aspire 啟動網站，資料庫與 Broker 會連到你已有的服務，沒有設定時自動啟動，請見 [docs/development.md](docs/development.md)。
 
 ## 文件

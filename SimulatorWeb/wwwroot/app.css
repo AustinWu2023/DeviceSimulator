@@ -199,13 +199,20 @@ td .badge.alarm { margin-top: 4px; }
 
 /* ---------- 4. 頁面 ---------- */
 
-/* 導覽列 */
-.top-nav { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; gap: 2px; padding: 0 24px; height: var(--nav-h); background: #191919; border-bottom: 1px solid #303030; }
-.top-nav .brand { color: #efefef; font-weight: 700; margin-right: 20px; letter-spacing: .2px; }
+/* 導覽列：分組之間用分隔線，小標不能點 */
+.top-nav { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; gap: 12px; padding: 0 24px; height: var(--nav-h); background: #191919; border-bottom: 1px solid #303030; }
 .top-nav a { color: #a3a3a3; text-decoration: none; padding: 7px 12px; border-radius: var(--radius-sm); font-size: .9rem; white-space: nowrap; }
 .top-nav a:hover { color: #efefef; background: #2a2a2a; }
 .top-nav a.active { color: #fff; background: #303030; }
-.top-nav .nav-api { margin-left: auto; }
+.top-nav a.brand { padding: 0; color: #efefef; background: none; font-size: 1rem; font-weight: 700; letter-spacing: .2px; }
+.top-nav :focus-visible { outline-color: #8ab4ff; }
+.nav-menu, .nav-group, .nav-system { display: flex; align-items: center; gap: 2px; }
+.nav-group + .nav-group { margin-left: 10px; padding-left: 14px; border-left: 1px solid #3a3a3a; }
+.nav-label { color: #8a8a8a; font-size: .75rem; margin-right: 4px; white-space: nowrap; }
+.nav-system { margin-left: auto; }
+.nav-mqtt .icon { margin-right: 4px; color: var(--good); font-size: .75rem; }
+.top-nav a.nav-mqtt.critical, .nav-mqtt.critical .icon { color: #ff8a80; }
+.nav-toggle, .nav-menu-only { display: none; }
 
 /* 頁首 */
 .page-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
@@ -309,8 +316,8 @@ table.devices tr.off > td:not(.col-check):not(.col-actions):not([data-label="發
 .broker-actions { display: flex; justify-content: flex-end; align-items: center; gap: 4px; padding-top: 12px; border-top: 1px solid var(--border); margin-top: auto; min-height: 47px; }
 .broker-actions .muted { margin-right: auto; }
 
-/* ---------- 5. 戰情看板（深色，適合大螢幕） ---------- */
-/* 色調：預設深海藍；狀態色固定，各背景皆已驗證狀態色對比 ≥ 3:1（淺色的黃色例外，靠圖示 + 文字辨識） */
+/* ---------- 5. 戰情看板（適合大螢幕） ---------- */
+/* 色調：預設淺色（在 Dashboard.razor 設定）；狀態色固定，各背景皆已驗證狀態色對比 ≥ 3:1（淺色的黃色例外，靠圖示 + 文字辨識） */
 .dashboard, .dashboard.theme-navy {
     --d-plane: #0b1526;
     --d-surface: #13223a;
@@ -463,6 +470,21 @@ table.devices tr.off > td:not(.col-check):not(.col-actions):not([data-label="發
     .kpi-value { font-size: 2rem; }
 }
 
+/* 選單放不下時收成按鈕，展開後沿用同樣的分組 */
+@media (max-width: 1100px) {
+    .nav-menu { display: none; position: absolute; top: 100%; left: 0; right: 0; flex-direction: column; align-items: stretch; padding: 8px 14px 14px; background: #191919; border-bottom: 1px solid #303030; box-shadow: var(--shadow-lg); max-height: calc(100vh - var(--nav-h)); overflow-y: auto; }
+    .nav-menu.open { display: flex; }
+    .nav-group { flex-direction: column; align-items: stretch; }
+    .nav-group + .nav-group { margin: 8px 0 0; padding: 8px 0 0; border-left: none; border-top: 1px solid #303030; }
+    .nav-label { padding: 4px 12px; }
+    .nav-menu a { padding: 11px 12px; }
+    .nav-menu-only { display: flex; }
+    .nav-api { display: none; }
+    .nav-toggle { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; color: #efefef; background: none; border: 1px solid #3a3a3a; font-size: 1.1rem; }
+    .top-nav .nav-toggle:hover { background: #2a2a2a; }
+    .nav-backdrop { position: fixed; inset: 0; z-index: 49; }
+}
+
 /* 電流環：數值與單位不拆行；整則 JSON 很長，允許在任意處換行以免撐寬表格 */
 .current-loops td.num { white-space: nowrap; }
 .current-loops .row-actions > button.start, .current-loops .row-actions > button.pause { min-width: 0; }
@@ -494,8 +516,7 @@ table.devices tr.off > td:not(.col-check):not(.col-actions):not([data-label="發
 
 @media (max-width: 640px) {
     .container { padding: 20px 14px 40px; }
-    .top-nav { padding: 0 12px; overflow-x: auto; }
-    .top-nav .brand { display: none; }
+    .top-nav { padding: 0 14px; }
     .kpi-row { grid-template-columns: repeat(2, 1fr); }
     .dashboard { padding: 20px 14px; }
     .broker-grid { grid-template-columns: 1fr; }

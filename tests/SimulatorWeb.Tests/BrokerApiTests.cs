@@ -17,6 +17,16 @@ public class BrokerApiTests : ApiTest
         Assert.False(broker.GetProperty("connected").GetBoolean());
     }
 
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/telemetry")]
+    public async Task Menu_shows_how_many_brokers_are_disconnected_on_every_page(string url)
+    {
+        await AddBroker();
+
+        Assert.Contains("MQTT 2 個斷線", System.Net.WebUtility.HtmlDecode(await Http.GetStringAsync(url)));
+    }
+
     [Fact]
     public async Task Password_is_never_returned()
     {

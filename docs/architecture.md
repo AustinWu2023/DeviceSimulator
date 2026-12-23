@@ -27,7 +27,7 @@
 | `TopicMessageBuilder` | `ItriCncSimulator/Infrastructure/MqttMessageBuilder/` | 把一筆 ITRI 資料拆成 11 個 Topic 訊息 |
 | Persistence | `DeviceSimulator.Persistence/` | 資料庫存檔（EF Core + PostgreSQL），實作各 Manager 使用的 `IDefinitionStore`；啟動時更新資料表、匯入舊的 JSON 存檔、建立範例設備 |
 | Telemetry | `DeviceSimulator.Telemetry/` | 設備數據（選用）：`PublishWorker` 每次發送後把數值放進佇列，背景寫入 InfluxDB 3，並提供趨勢查詢。沒有設定時不記錄 |
-| Web UI | `SimulatorWeb/Components/` | 戰情看板、MQTT Broker、ITRI、電流環、CNC、PLC 每秒重新整理；生產紀錄每 10 秒，設備數據手動重新整理 |
+| Web UI | `SimulatorWeb/Components/` | 戰情看板、MQTT 連線、ITRI CNC、CNC、PLC、電流環與上方選單的連線狀態每秒重新整理；生產紀錄每 10 秒，數據趨勢手動重新整理 |
 | REST API | `SimulatorWeb/Endpoints/` | FastEndpoints + Swagger，與 Web UI 共用同一個 DeviceManager / EnergyMeterManager / PlcManager，結果即時同步 |
 | `EnergyMeter` | `EnergyMeterSimulator/Simulation/EnergyMeter.cs` | 電流環實體（充血模型）：用電狀態、累計用電量、最近 5 分鐘的讀值、發送排程與設定驗證 |
 | `MachineLoad` | `EnergyMeterSimulator/Simulation/MachineLoad.cs` | 機台用電模型：依電流環 Id、設定、狀態與時間算出電壓、電流、功率因數 |

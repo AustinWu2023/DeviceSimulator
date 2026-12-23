@@ -20,7 +20,7 @@ public sealed class PasswordProtector(IDataProtectionProvider provider, ILogger<
         }
         catch (CryptographicException ex)
         {
-            logger.LogError(ex, "[Database] MQTT 密碼無法解密，請確認金鑰資料夾是否遺失，或到 MQTT Broker 頁重新輸入密碼");
+            logger.LogError(ex, "[Database] MQTT 密碼無法解密，請確認金鑰資料夾是否遺失，或到 MQTT 連線頁重新輸入密碼");
             return null;
         }
     }

@@ -1,5 +1,5 @@
-@* MQTT 連線摘要：點擊進入 MQTT Broker 頁。Brokers 由父頁面每秒更新後傳入。 *@
-<a href="mqtt-brokers" class="mqtt-summary @Level @(Dark ? "dark" : null)" title="MQTT Broker">
+@* MQTT 連線摘要：點擊進入 MQTT 連線頁。Brokers 由父頁面每秒更新後傳入。 *@
+<a href="mqtt-brokers" class="mqtt-summary @Level @(Dark ? "dark" : null)" title="管理 MQTT 連線">
     <span class="icon">@(Level == "good" ? "●" : Level == "warning" ? "▲" : "✕")</span>
     @if (Brokers.Count == 1)
     {
