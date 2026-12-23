@@ -13,12 +13,13 @@ public class EnergyMeterManagerTests
     private readonly ManualTime _time = new(T0);
     private readonly MemoryStore _store = new();
     private readonly MqttBrokerManager _brokers = TestBrokers.Create();
+    private readonly TopicRegistry _topics = new();
     private readonly EnergyMeterManager _meters;
 
     public EnergyMeterManagerTests() => _meters = NewManager();
 
     private EnergyMeterManager NewManager() =>
-        new(_store, _brokers, _time, NullLogger<EnergyMeterManager>.Instance);
+        new(_store, _brokers, _topics, _time, NullLogger<EnergyMeterManager>.Instance);
 
     private static EnergyMeterSettings Settings(string name = "meter-01", Guid brokerId = default) =>
         new(name, "factory/finder", brokerId, 3000, 220, 10, 1.5, false);
@@ -35,6 +36,16 @@ public class EnergyMeterManagerTests
 
         var saved = Assert.Single(_store.Saved);
         Assert.Equal((id, "meter-01", 100), (saved.Id, saved.Name, saved.TotalEnergy));
+    }
+
+    [Fact]
+    public void Topics_used_by_another_module_are_rejected()
+    {
+        _topics.TryClaim(Guid.NewGuid(), " PLC ", Guid.Empty, ["factory/finder/meter-01"]);
+
+        Assert.Contains("已被其他 PLC 使用", _meters.Add(Settings()).Error);
+        Assert.Equal("meter-02", _meters.Add(Settings("")).Meter!.Settings.Name); // 自動命名會跳過
+        Assert.Null(_meters.Add(Settings(brokerId: _brokers.AddBroker("B2"))).Error);
     }
 
     [Fact]

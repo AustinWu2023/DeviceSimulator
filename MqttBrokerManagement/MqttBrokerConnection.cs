@@ -10,6 +10,9 @@ namespace MqttBrokerManagement;
 /// </summary>
 internal sealed class MqttBrokerConnection : IAsyncDisposable
 {
+    // 超過這個時間還送不出去，視為連線已卡住
+    private static readonly TimeSpan PublishTimeout = TimeSpan.FromSeconds(5);
+
     private readonly MqttClientOptions _options;
     private readonly CancellationTokenSource _cts;
     private readonly CancellationToken _stopping;
@@ -110,7 +113,8 @@ internal sealed class MqttBrokerConnection : IAsyncDisposable
         }
     }
 
-    public Task PublishAsync(string topic, object payload, MqttQualityOfServiceLevel qos, bool retain,
+    /// <summary>發送一則訊息。逾時會拋出 <see cref="TimeoutException"/> 並重新連線，避免卡住的 Broker 拖住其他設備</summary>
+    public async Task PublishAsync(string topic, object payload, MqttQualityOfServiceLevel qos, bool retain,
         CancellationToken ct)
     {
         var msg = new MqttApplicationMessageBuilder()
@@ -120,7 +124,36 @@ internal sealed class MqttBrokerConnection : IAsyncDisposable
             .WithRetainFlag(retain)
             .Build();
 
-        return _client.PublishAsync(msg, ct);
+        var client = _client;
+        try
+        {
+            await client.PublishAsync(msg, ct).WaitAsync(PublishTimeout, ct);
+        }
+        catch (TimeoutException)
+        {
+            var error = $"發送逾時（{PublishTimeout.TotalSeconds:0} 秒），重新連線";
+            DropStalledClient(client, error);
+            throw new TimeoutException(error);
+        }
+    }
+
+    /// <summary>
+    /// 丟棄卡住的 Client 並重連。不能只取消該次發送：封包可能只寫了一半，沿用同一條連線會讓後面的資料錯位。
+    /// </summary>
+    private void DropStalledClient(IMqttClient stalled, string error)
+    {
+        // 同一條連線可能有多則訊息同時逾時，只由第一個處理
+        var replacement = CreateClient();
+        if (Interlocked.CompareExchange(ref _client, replacement, stalled) != stalled)
+        {
+            replacement.Dispose();
+            return;
+        }
+
+        LastError = error;
+        _logger.LogWarning("[MQTT:{Name}] {Error}", Definition.Name, error);
+        stalled.Dispose();
+        if (!_stopping.IsCancellationRequested) Start();
     }
 
     private static MqttClientOptions BuildOptions(BrokerDefinition d, string clientIdPrefix)

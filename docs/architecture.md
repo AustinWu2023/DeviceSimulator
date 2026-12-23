@@ -37,6 +37,7 @@
 | `PlcManager` | `PlcSimulator/Simulation/PlcManager.cs` | 協調者：執行緒安全（lock）、存檔、同一個 MQTT 連線內 PLC Topic 不可重複 |
 | `PlcPublishWorker` | `PlcSimulator/PlcPublishWorker.cs` | 繼承 `PublishWorker`，發送 PLC 的點位 |
 | `BrokerUsage` | `MqttBrokerManagement/BrokerUsage.cs` | 加總各模組使用某個 MQTT 連線的設備數（各模組實作 `IBrokerUsage`），用來判斷連線能不能刪除 |
+| `TopicRegistry` | `MqttBrokerManagement/TopicRegistry.cs` | 記錄各模組實際發送的 Topic，避免不同模組在同一個 MQTT 連線發送到相同 Topic。存檔中既有的重複只記錄警告，照常運作 |
 | `ServiceDefaults` | `DeviceSimulator.ServiceDefaults/Extensions.cs` | 健康檢查與 OpenTelemetry 的共用設定，由 `SimulatorWeb` 引用，部署時也包含在內 |
 | `AppHost` | `DeviceSimulator.AppHost/AppHost.cs` | Aspire 啟動專案，只用於本機開發：啟動 MQTT Broker 與 `SimulatorWeb`，並提供儀表板 |
 
@@ -234,6 +235,7 @@ sequenceDiagram
 2. 每台設備自己判斷是否到了發送時間；到了就產生資料，並排定下一次：生產中為下一次 PartCount +1 的時間，其他狀態為「現在 + 間隔」（MQTT 卡住後不會一次補發大量訊息）。
 3. Worker 對每台設備發送 11 個 Topic；該設備的 MQTT 連線尚未連上時略過，並記錄錯誤「MQTT「名稱」尚未連線，略過發送」。
 4. 發送結果（成功時間或錯誤訊息）回報給設備，顯示在 Web UI 與 API。
+5. 一則訊息超過 5 秒送不出去時記為發送逾時，並丟棄該連線重新連線，避免卡住的 Broker 拖住同模組的其他設備與定期存檔。
 
 ### 存檔與重啟
 
@@ -266,6 +268,7 @@ data/
 - 舊版的 `data/devices.json` 會在啟動時自動轉成新格式，原檔改名為 `devices.json.migrated-時間戳記` 保留。
 - 重啟後還原所有設備；重啟前是生產中的設備，從重啟當下繼續累加（停機期間不計）。電流環維持原本的用電狀態，累計用電量從存檔的值繼續，加工循環與電流曲線重新開始。
 - 存檔失敗不影響模擬，只記錄錯誤日誌；設備檔損毀時會備份成 `*.corrupt-時間戳記` 並略過該設備，其他設備不受影響；`brokers.json`、`current-loops.json`、`plcs.json` 損毀時備份後以空清單啟動。
+- `plcs.json` 可以讀取但某台 PLC 的設定不正確時，只略過那一台，並先把原檔複製成 `plcs.json.invalid-時間戳記`。
 
 ## 限制
 

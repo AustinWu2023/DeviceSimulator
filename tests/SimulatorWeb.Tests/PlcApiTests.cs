@@ -134,6 +134,16 @@ public class PlcApiTests : ApiTest
     }
 
     [Fact]
+    public async Task Topic_used_by_another_module_is_rejected()
+    {
+        await Post("/api/power-analyzers", 201, new { name = "x-01", topicPrefix = "shared" });
+
+        var error = await Post("/api/plcs", 400, new { name = "x-01", topicPrefix = "shared" });
+
+        Assert.Contains("已被其他電流環使用", Text(error, "detail"));
+    }
+
+    [Fact]
     public async Task Broker_used_by_a_plc_cannot_be_deleted()
     {
         var brokerId = Text(await Post("/api/mqtt-brokers", 201, new { name = "B2", host = "127.0.0.1" }), "id");

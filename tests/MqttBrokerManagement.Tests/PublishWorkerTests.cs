@@ -101,6 +101,40 @@ public sealed class PublishWorkerTests : IAsyncLifetime
         Assert.NotNull(brokers.Get(MqttBrokerManager.DefaultBrokerId)!.ConnectedSince);
     }
 
+    [Fact]
+    public async Task A_stalled_broker_times_out_and_does_not_block_the_others()
+    {
+        // 接受連線後就不再讀取資料的 Broker，送出的資料塞滿緩衝區後會卡住
+        using var stalled = new TcpListener(IPAddress.Loopback, 0);
+        stalled.Start();
+        var accepted = new ConcurrentBag<TcpClient>();
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                var client = await stalled.AcceptTcpClientAsync();
+                accepted.Add(client);
+                _ = await client.GetStream().ReadAsync(new byte[1024]);
+                await client.GetStream().WriteAsync(new byte[] { 0x20, 0x02, 0x00, 0x00 }); // CONNACK
+            }
+        });
+        await using var brokers = NewManager(_port);
+        var stalledId = brokers.Add(new BrokerInput("stalled", "127.0.0.1",
+            ((IPEndPoint)stalled.LocalEndpoint).Port, null, null, false, "")).Broker!.Id;
+        brokers.Start();
+        await WaitUntil(() => brokers.IsConnected(stalledId) && brokers.IsConnected(MqttBrokerManager.DefaultBrokerId));
+        var worker = new StallWorker(brokers, stalledId);
+
+        await worker.StartAsync(CancellationToken.None);
+        await WaitUntil(() => worker.StalledErrors.Any(e => e?.Contains("發送逾時") == true), seconds: 20);
+        var sent = worker.HealthySent;
+        await WaitUntil(() => worker.HealthySent > sent + 2);
+        await WaitUntil(() => accepted.Count > 1); // 換新的連線重連
+        await worker.StopAsync(CancellationToken.None);
+
+        foreach (var client in accepted) client.Dispose();
+    }
+
     private static MqttBrokerManager NewManager(int port, string clientIdPrefix = "mock-") => new(
         Microsoft.Extensions.Options.Options.Create(new MqttSettings { Host = "127.0.0.1", Port = port, ClientIdPrefix = clientIdPrefix }),
         new FakeStore(), new FakeLifetime(), NullLoggerFactory.Instance);
@@ -112,9 +146,9 @@ public sealed class PublishWorkerTests : IAsyncLifetime
         return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
-    private static async Task WaitUntil(Func<bool> condition)
+    private static async Task WaitUntil(Func<bool> condition, int? seconds = null)
     {
-        var deadline = DateTime.UtcNow + Timeout;
+        var deadline = DateTime.UtcNow + (seconds is { } s ? TimeSpan.FromSeconds(s) : Timeout);
         while (!condition())
         {
             Assert.True(DateTime.UtcNow < deadline, "等待逾時");
@@ -125,6 +159,41 @@ public sealed class PublishWorkerTests : IAsyncLifetime
     private sealed record TestJob() : PublishJob(Guid.NewGuid(), MqttBrokerManager.DefaultBrokerId, "dev")
     {
         public override IEnumerable<(string Topic, object Payload)> GetMessages() => [("dev/a", 1), ("dev/b", "x")];
+    }
+
+    private sealed record StallJob(Guid Broker, string Payload) : PublishJob(Guid.NewGuid(), Broker, "dev")
+    {
+        public override IEnumerable<(string Topic, object Payload)> GetMessages() => [("dev/a", Payload)];
+    }
+
+    /// <summary>第一次同時發送到兩個 Broker，之後只發送到正常的那個</summary>
+    private sealed class StallWorker(MqttBrokerManager brokers, Guid stalledId)
+        : PublishWorker<StallJob>(brokers, TimeProvider.System, NullLogger.Instance)
+    {
+        private bool _stallSent;
+        private int _healthySent;
+        public ConcurrentBag<string?> StalledErrors { get; } = [];
+        public int HealthySent => Volatile.Read(ref _healthySent);
+
+        protected override string ModuleName => "測試";
+        protected override int CountSources() => 2;
+
+        protected override IReadOnlyList<StallJob> TakeDueMessages(DateTimeOffset now)
+        {
+            var healthy = new StallJob(MqttBrokerManager.DefaultBrokerId, "x");
+            if (_stallSent) return [healthy];
+            _stallSent = true;
+            return [healthy, new StallJob(stalledId, new string('x', 50_000_000))];
+        }
+
+        protected override void ReportPublished(StallJob job, DateTimeOffset at, string? error)
+        {
+            if (job.Broker == stalledId) StalledErrors.Add(error);
+            else if (error is null) Interlocked.Increment(ref _healthySent);
+        }
+
+        protected override void CheckpointIfDue(DateTimeOffset now) { }
+        protected override void SaveAll() { }
     }
 
     private sealed class TestWorker(MqttBrokerManager brokers)

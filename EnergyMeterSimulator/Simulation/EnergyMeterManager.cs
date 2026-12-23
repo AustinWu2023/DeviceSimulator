@@ -40,25 +40,31 @@ public sealed class EnergyMeterManager : IBrokerUsage
     // 累計用電量只存在記憶體中，定期寫回檔案，避免異常關閉時遺失太多
     private static readonly TimeSpan CheckpointInterval = TimeSpan.FromSeconds(30);
 
+    /// <summary>設備種類，用於 Topic 重複的錯誤訊息</summary>
+    private const string Kind = "電流環";
+
     private readonly object _gate = new();
     private readonly List<EnergyMeter> _meters;
     private readonly IEnergyMeterStore _store;
     private readonly MqttBrokerManager _brokers;
+    private readonly TopicRegistry _topics;
     private readonly TimeProvider _time;
     private readonly ILogger<EnergyMeterManager> _logger;
     private DateTimeOffset _lastCheckpoint;
 
-    public EnergyMeterManager(IEnergyMeterStore store, MqttBrokerManager brokers, TimeProvider time,
+    public EnergyMeterManager(IEnergyMeterStore store, MqttBrokerManager brokers, TopicRegistry topics, TimeProvider time,
         ILogger<EnergyMeterManager> logger)
     {
         _store = store;
         _brokers = brokers;
+        _topics = topics;
         _time = time;
         _logger = logger;
 
         var now = _time.GetUtcNow();
         _lastCheckpoint = now;
         _meters = [.. _store.Load().Select(def => EnergyMeter.Restore(def, now))];
+        foreach (var m in _meters) RestoreTopics(m.Id, m.Settings);
     }
 
     /// <summary>
@@ -100,6 +106,7 @@ public sealed class EnergyMeterManager : IBrokerUsage
 
             var now = _time.GetUtcNow();
             var meter = EnergyMeter.Create(settings, initialEnergy, now);
+            if (ClaimTopics(meter.Id, meter.Settings) is { } conflict) return EnergyMeterResult.Fail(conflict);
             _meters.Add(meter);
             Persist(now);
             _logger.LogInformation("[EnergyMeter] 新增 {Topic}", meter.Settings.Topic);
@@ -115,6 +122,7 @@ public sealed class EnergyMeterManager : IBrokerUsage
             if (FindRuleViolation(settings, exceptId: id) is { } error) return EnergyMeterResult.Fail(error);
 
             var now = _time.GetUtcNow();
+            if (ClaimTopics(id, settings.Normalized()) is { } conflict) return EnergyMeterResult.Fail(conflict);
             meter.Reconfigure(settings, now);
             Persist(now);
             _logger.LogInformation("[EnergyMeter] 更新 {Topic}", meter.Settings.Topic);
@@ -129,6 +137,7 @@ public sealed class EnergyMeterManager : IBrokerUsage
         {
             if (Find(id) is not { } meter) return false;
             _meters.Remove(meter);
+            _topics.Release(id);
             Persist(_time.GetUtcNow());
             _logger.LogInformation("[EnergyMeter] 刪除 {Topic}", meter.Settings.Topic);
             return true;
@@ -206,13 +215,30 @@ public sealed class EnergyMeterManager : IBrokerUsage
         return null;
     }
 
+    /// <summary>登記要發送的 Topic，已被其他模組使用時回傳錯誤訊息</summary>
+    private string? ClaimTopics(Guid id, EnergyMeterSettings settings)
+    {
+        if (_topics.TryClaim(id, Kind, settings.BrokerId, TopicsOf(settings)) is not { } conflict) return null;
+        return $"Topic「{conflict.Topic}」在「{_brokers.NameOf(settings.BrokerId)}」已被其他{conflict.Kind}使用";
+    }
+
+    /// <summary>還原存檔的設備時登記 Topic，重複時只提醒，不影響既有設備</summary>
+    private void RestoreTopics(Guid id, EnergyMeterSettings settings)
+    {
+        if (_topics.Restore(id, Kind, settings.BrokerId, TopicsOf(settings)) is { } conflict)
+            _logger.LogWarning("[EnergyMeter] Topic {Topic} 與其他{Kind}重複，請修改其中一個", conflict.Topic, conflict.Kind);
+    }
+
+    private static IEnumerable<string> TopicsOf(EnergyMeterSettings settings) => [settings.Topic];
+
     private string NextDefaultName(EnergyMeterSettings settings)
     {
         for (var i = 1; ; i++)
         {
             var name = $"meter-{i:D2}";
             var topic = (settings with { Name = name }).Normalized().Topic;
-            if (_meters.All(m => m.Settings.BrokerId != settings.BrokerId || m.Settings.Topic != topic)) return name;
+            if (_meters.All(m => m.Settings.BrokerId != settings.BrokerId || m.Settings.Topic != topic) &&
+                !_topics.IsTaken(settings.BrokerId, [topic])) return name;
         }
     }
 

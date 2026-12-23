@@ -46,6 +46,14 @@ public sealed class JsonListFile<T>(string path, string label, ILogger logger)
         }
     }
 
+    /// <summary>複製一份目前的檔案，用在有部分內容無法載入時，避免下次存檔後遺失。回傳備份的路徑</summary>
+    public string Backup()
+    {
+        var backup = $"{path}.invalid-{DateTime.Now:yyyyMMddHHmmss}";
+        File.Copy(path, backup, overwrite: true);
+        return backup;
+    }
+
     public void Save(IEnumerable<T> items)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);

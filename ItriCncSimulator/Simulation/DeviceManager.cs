@@ -48,20 +48,25 @@ public sealed class DeviceManager : IBrokerUsage
     // PartCount 與累計時間只存在記憶體中，定期寫回檔案，避免異常關閉時遺失太多
     private static readonly TimeSpan CheckpointInterval = TimeSpan.FromSeconds(30);
 
+    /// <summary>設備種類，用於 Topic 重複的錯誤訊息</summary>
+    private const string Kind = " ITRI 設備";
+
     private readonly object _gate = new();
     private readonly List<Device> _devices = [];
     private readonly IDeviceStore _store;
     private readonly MqttBrokerManager _brokers;
+    private readonly TopicRegistry _topics;
     private readonly IMachineSignals _signals;
     private readonly TimeProvider _time;
     private readonly ILogger<DeviceManager> _logger;
     private DateTimeOffset _lastCheckpoint;
 
-    public DeviceManager(IDeviceStore store, MqttBrokerManager brokers, IMachineSignals signals, TimeProvider time,
+    public DeviceManager(IDeviceStore store, MqttBrokerManager brokers, TopicRegistry topics, IMachineSignals signals, TimeProvider time,
         ILogger<DeviceManager> logger)
     {
         _store = store;
         _brokers = brokers;
+        _topics = topics;
         _signals = signals;
         _time = time;
         _logger = logger;
@@ -69,6 +74,7 @@ public sealed class DeviceManager : IBrokerUsage
         var now = _time.GetUtcNow();
         _lastCheckpoint = now;
         _devices.AddRange(_store.Load().Select(def => Device.Restore(def, _signals, now)));
+        foreach (var d in _devices) RestoreTopics(d.Id, d.Settings);
     }
 
     public IReadOnlyList<DeviceSnapshot> GetAll()
@@ -105,6 +111,7 @@ public sealed class DeviceManager : IBrokerUsage
 
             var now = _time.GetUtcNow();
             var device = Device.Create(settings, _signals, now);
+            if (ClaimTopics(device.Id, device.Settings) is { } conflict) return DeviceResult.Fail(conflict);
             _devices.Add(device);
             Persist(device, now);
             _logger.LogInformation("[Device] 新增 {Topic}", device.Settings.BaseTopic);
@@ -122,6 +129,7 @@ public sealed class DeviceManager : IBrokerUsage
             if (FindRuleViolation(settings, exceptId: id) is { } error) return DeviceResult.Fail(error);
 
             var now = _time.GetUtcNow();
+            if (ClaimTopics(id, settings.Normalized()) is { } conflict) return DeviceResult.Fail(conflict);
             d.Reconfigure(settings, now);
             Persist(d, now);
             _logger.LogInformation("[Device] 更新 {Topic}", d.Settings.BaseTopic);
@@ -137,6 +145,7 @@ public sealed class DeviceManager : IBrokerUsage
             var d = Find(id);
             if (d is null) return false;
             _devices.Remove(d);
+            _topics.Release(id);
             try
             {
                 _store.Delete(id);
@@ -251,12 +260,29 @@ public sealed class DeviceManager : IBrokerUsage
         return _devices.Any(d => d.Id != exceptId && d.Settings.BrokerId == settings.BrokerId && d.Settings.BaseTopic == topic);
     }
 
+    /// <summary>登記要發送的 Topic，已被其他模組使用時回傳錯誤訊息</summary>
+    private string? ClaimTopics(Guid id, DeviceSettings settings)
+    {
+        if (_topics.TryClaim(id, Kind, settings.BrokerId, TopicsOf(settings)) is not { } conflict) return null;
+        return $"Topic「{conflict.Topic}」在「{_brokers.NameOf(settings.BrokerId)}」已被其他{conflict.Kind}使用";
+    }
+
+    /// <summary>還原存檔的設備時登記 Topic，重複時只提醒，不影響既有設備</summary>
+    private void RestoreTopics(Guid id, DeviceSettings settings)
+    {
+        if (_topics.Restore(id, Kind, settings.BrokerId, TopicsOf(settings)) is { } conflict)
+            _logger.LogWarning("[Device] Topic {Topic} 與其他{Kind}重複，請修改其中一個", conflict.Topic, conflict.Kind);
+    }
+
+    private static IEnumerable<string> TopicsOf(DeviceSettings settings) => TopicMessageBuilder.TopicsOf(settings.Name, settings.TopicPrefix);
+
     private string NextDefaultName(DeviceSettings settings)
     {
         for (var i = 1; ; i++)
         {
             var name = $"Mock-CNC-{i:D2}";
-            if (!IsTopicTaken(settings with { Name = name })) return name;
+            var candidate = (settings with { Name = name }).Normalized();
+            if (!IsTopicTaken(candidate) && !_topics.IsTaken(candidate.BrokerId, TopicsOf(candidate))) return name;
         }
     }
 

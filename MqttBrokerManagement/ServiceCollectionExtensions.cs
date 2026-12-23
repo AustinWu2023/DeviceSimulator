@@ -14,6 +14,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IBrokerStore, JsonFileBrokerStore>();
         services.AddSingleton<MqttBrokerManager>();
         services.AddSingleton<BrokerUsage>();
+        services.AddSingleton<TopicRegistry>();
         return services;
     }
 }
