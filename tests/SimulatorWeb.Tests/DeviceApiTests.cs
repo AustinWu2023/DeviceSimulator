@@ -93,6 +93,5 @@ public class DeviceApiTests : ApiTest
         Restart();
 
         Assert.Equal("Running", Text(await GetJson($"/api/devices/{id}"), "state"));
-        Assert.Single(Directory.GetFiles(Path.Combine(DataDirectory, "devices"), "*.json", SearchOption.AllDirectories));
     }
 }

@@ -26,9 +26,17 @@ ls Makefile Dockerfile docker-compose.yml
 | dev | `http://<host>:9200` | `mockcnc-dev` | `docker-compose.yml` + `docker-compose.dev.yml` |
 
 - Container 內部 port 為 8080，以非 root 使用者（uid 10001）執行，時區為 `Asia/Taipei`。
-- 設備、電流環、CNC、PLC 與 MQTT 連線設定存在 volume `mockcnc-data`（掛在 `/app/data`），重建 Container 後仍會保留。**刪除這個 volume 會清空所有設備、電流環、CNC、PLC 與自行新增的 MQTT 連線。**
+- 資料存在兩個 volume，重建 Container 後仍會保留，**刪除就會遺失**：
+
+  | Volume | 內容 | 遺失時 |
+  |---|---|---|
+  | `mockcnc-postgres` | PostgreSQL：設備、電流環、CNC、PLC 與自行新增的 MQTT 連線 | 全部清空，重新建立範例設備 |
+  | `mockcnc-data`（掛在 `/app/data`） | 加密 MQTT 密碼的金鑰、改用資料庫之前的 JSON 存檔 | 要重新輸入 MQTT 密碼 |
+
+- PostgreSQL 沒有對外開放連接埠。查詢資料：`docker exec -it mockcnc-dev-postgres-1 psql -U device_simulator`。
+- 備份與還原見 [deploy.md](deploy.md#步驟-3檢查是否已有舊版本)。
 - 映像、容器、compose 專案與 volume 刻意沿用改名前的 `mockcnc` 名稱，避免已部署環境換到新的空 volume，請勿自行更改。
-- 本機的 `SimulatorWeb/data/` 已由 `.dockerignore` 排除，不會包進映像；若修改存檔路徑，請一併更新 `.dockerignore`。
+- 本機的 `SimulatorWeb/data/` 已由 `.dockerignore` 排除，不會包進映像；若修改金鑰的存放路徑，請一併更新 `.dockerignore`。
 
 ## 設定
 
@@ -53,15 +61,16 @@ flowchart LR
 | `Worker:IntervalMs` | `WORKER__INTERVALMS` | `1000` | 新增設備時預設的發送間隔（毫秒），每台設備可個別調整 |
 | `CurrentLoop:IntervalMs` | `CURRENTLOOP__INTERVALMS` | `3000` | 新增電流環時預設的發送間隔（毫秒） |
 | `Plc:IntervalMs` | `PLC__INTERVALMS` | `1000` | 新增 PLC、CNC 時預設的發送間隔（毫秒） |
-| `Storage:DevicesDirectory` | `STORAGE__DEVICESDIRECTORY` | `data/devices` | 設備存檔資料夾（相對於 `/app`），每個 MQTT 連線一個子資料夾、每台設備一個檔 |
-| `Storage:DevicesFile` | `STORAGE__DEVICESFILE` | `data/devices.json` | 舊版設備存檔，存在時於啟動時自動轉成新格式 |
-| `Storage:CurrentLoopsFile` | `STORAGE__CURRENTLOOPSFILE` | `data/current-loops.json` | 電流環存檔路徑 |
-| `Storage:PlcsFile` | `STORAGE__PLCSFILE` | `data/plcs.json` | PLC 與 CNC 存檔路徑 |
-| `Storage:BrokersFile` | `STORAGE__BROKERSFILE` | `data/brokers.json` | MQTT 連線存檔路徑 |
+| `ConnectionStrings:DeviceSimulator` | `ConnectionStrings__DeviceSimulator` | | PostgreSQL 連線字串，必填。部署時由 `docker-compose.yml` 設定 |
+| `Database:SeedDemoData` | `DATABASE__SEEDDEMODATA` | `true` | 資料庫是空的時建立範例設備（預設不發送） |
+| `Database:StartupTimeoutSeconds` | `DATABASE__STARTUPTIMEOUTSECONDS` | `30` | 啟動時等待資料庫的秒數，超過就停止啟動 |
+| `Storage:KeysDirectory` | `STORAGE__KEYSDIRECTORY` | `data/keys` | 加密 MQTT 密碼的金鑰（相對於 `/app`） |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | 同左 | | OpenTelemetry 的接收位址。有設定時才會送出日誌、指標與追蹤；用 Aspire 啟動時會自動帶入，部署時預設不啟用 |
 
 - 設定檔中的 MQTT 是**預設連線**，畫面與 API 都無法修改或刪除，要改請改設定後重啟。
-- 其他 MQTT 連線在「MQTT Broker」頁或 `/api/mqtt-brokers` 新增，存在 `data/brokers.json`。
+- 其他 MQTT 連線在「MQTT Broker」頁或 `/api/mqtt-brokers` 新增，存在資料庫，密碼會加密。
+- 資料庫密碼預設為 `device_simulator`，只有同一個 compose 的容器連得到。要更換請在**第一次啟動前**設定環境變數 `POSTGRES_PASSWORD`；資料庫建立後再改這個變數不會更新密碼，網站會連不上。
+- 舊版的 JSON 存檔位置（`Storage:BrokersFile`、`DevicesDirectory`、`DevicesFile`、`CurrentLoopsFile`、`PlcsFile`）仍可設定，只在第一次啟動匯入時使用。
 
 ## 日常操作
 
@@ -88,10 +97,13 @@ flowchart LR
 | 「⚠ 警報」按鈕是灰的 | 設備已停止發送，請先開啟「發送」開關 |
 | 戰情看板的電流曲線是空白或只有一小段 | 讀值只保留在記憶體，服務剛重啟或剛新增時會重新累積，約 5 分鐘後畫滿；停止發送或發送失敗的期間會留空 |
 | 無法刪除 MQTT 連線 | 仍有 ITRI 設備、電流環、CNC 或 PLC 使用該連線，先改到其他連線或刪除 |
-| 重建 Container 後設備不見了 | 沒有掛載 volume，或 volume 被刪除。請使用 Makefile / compose 啟動（已設定 `mockcnc-data`） |
-| 日誌出現「設定檔格式錯誤，已備份為 …corrupt-…」 | 設備檔、`current-loops.json`、`plcs.json` 或 `brokers.json` 內容損毀，服務已備份原檔；設備檔只略過該設備，其他檔案則以空白清單啟動。可從備份檔手動修復後放回原路徑再重啟 |
+| 重建 Container 後設備不見了 | 沒有掛載 volume，或 volume 被刪除。請使用 Makefile / compose 啟動（已設定 `mockcnc-postgres`） |
+| 網站無法啟動，日誌出現「無法使用資料庫」 | 連不上 PostgreSQL，或帳號密碼錯誤。用 `docker ps` 確認 `mockcnc-dev-postgres-1` 是 `healthy`，並檢查 `ConnectionStrings__DeviceSimulator` |
+| 日誌出現「存檔失敗，下次存檔時重試」 | 資料庫暫時中斷。模擬與發送會繼續，恢復後約 30 秒內自動補存；在那之前重啟會遺失尚未存檔的變更 |
+| 日誌出現「MQTT 密碼無法解密」 | `data/keys` 的金鑰遺失或換過。到「MQTT Broker」頁重新輸入密碼 |
+| 日誌出現「[Import] 略過…」 | 舊的 JSON 存檔有內容不正確，其他項目已匯入。原始資料保留在 `data/` 的 `*.migrated-時間戳記`，可參考內容在網頁上重新新增 |
 | 發送失敗：發送逾時（5 秒），重新連線 | Broker 或網路卡住，收不進資料。服務會自動重連；持續發生時檢查 Broker 負載與網路 |
-| 日誌出現「有 PLC 未載入，原始存檔已備份為 …invalid-…」 | 某台 PLC 的設定不正確（多半是手動修改過存檔），已略過。停止服務，從備份檔修正該台設定後放回 `plcs.json` 再啟動 |
+| 日誌出現「存檔中的 … 設定不正確，已略過」 | 資料庫中某台 PLC 的內容不正確（多半是手動修改過），該台不會載入，但資料仍保留。修正 `plcs`、`plc_tags` 的內容後重啟 |
 | 新增或編輯時顯示 Topic「…」已被其他…使用 | 同一個 MQTT 連線內已有設備發送到相同 Topic（包含其他種類的設備），請修改名稱或前綴 |
 | 畫面底部出現「發生錯誤，請重新整理頁面。」或畫面停止更新 | Blazor 與伺服器的連線中斷（例如服務重啟），重新整理頁面即可 |
 

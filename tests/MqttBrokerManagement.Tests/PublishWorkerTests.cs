@@ -137,7 +137,7 @@ public sealed class PublishWorkerTests : IAsyncLifetime
 
     private static MqttBrokerManager NewManager(int port, string clientIdPrefix = "mock-") => new(
         Microsoft.Extensions.Options.Options.Create(new MqttSettings { Host = "127.0.0.1", Port = port, ClientIdPrefix = clientIdPrefix }),
-        new FakeStore(), new FakeLifetime(), NullLoggerFactory.Instance);
+        new MemoryStore<BrokerDefinition>(b => b.Id), new FakeLifetime(), NullLoggerFactory.Instance);
 
     private static int FreePort()
     {

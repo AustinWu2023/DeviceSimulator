@@ -42,8 +42,8 @@
     {
       "id": "devfile",
       "type": "database",
-      "label": "data/devices/",
-      "sublabel": "每台設備一個檔",
+      "label": "itri_devices",
+      "sublabel": "PostgreSQL",
       "pos": [
         40,
         310
@@ -84,8 +84,8 @@
     {
       "id": "loopfile",
       "type": "database",
-      "label": "current-loops.json",
-      "sublabel": "全部電流環",
+      "label": "energy_meters",
+      "sublabel": "PostgreSQL",
       "pos": [
         810,
         310
@@ -112,8 +112,8 @@
     {
       "id": "plcfile",
       "type": "database",
-      "label": "plcs.json",
-      "sublabel": "全部 PLC",
+      "label": "plcs",
+      "sublabel": "PostgreSQL",
       "pos": [
         1240,
         310
@@ -182,8 +182,8 @@
     {
       "id": "brokerfile",
       "type": "database",
-      "label": "brokers.json",
-      "sublabel": "自行新增的連線",
+      "label": "mqtt_brokers",
+      "sublabel": "PostgreSQL",
       "pos": [
         330,
         760

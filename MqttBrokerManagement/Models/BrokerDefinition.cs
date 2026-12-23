@@ -1,8 +1,8 @@
 namespace MqttBrokerManagement;
 
 /// <summary>
-/// MQTT 連線的存檔格式（JSON），只是資料載體，業務規則在 <see cref="Broker"/>。使用者新增的連線會寫入 JSON 檔保存；
-/// 設定檔（appsettings / 環境變數）中的 MQTT 為系統預設連線，不寫入檔案。
+/// MQTT 連線的存檔格式，只是資料載體，業務規則在 <see cref="Broker"/>。
+/// 設定檔（appsettings / 環境變數）中的 MQTT 為系統預設連線，不會存檔。
 /// </summary>
 public sealed class BrokerDefinition
 {

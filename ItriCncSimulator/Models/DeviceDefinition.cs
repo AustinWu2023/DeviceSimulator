@@ -16,7 +16,7 @@ public enum ProductionState
 }
 
 /// <summary>
-/// 模擬設備的存檔格式（JSON），重啟後由 <see cref="ItriCncSimulator.Simulation.Device.Restore"/> 還原。
+/// 模擬設備的存檔格式，重啟後由 <see cref="ItriCncSimulator.Simulation.Device.Restore"/> 還原。
 /// 只是資料載體，業務規則在 <see cref="ItriCncSimulator.Simulation.Device"/>。
 /// </summary>
 public sealed class DeviceDefinition
@@ -52,8 +52,8 @@ public sealed class DeviceDefinition
     /// <summary>加工程式名稱（舊版資料沒有此欄位，還原時重新產生）</summary>
     public string? Program { get; set; }
 
-    /// <summary>警報紀錄，格式同 alarmhistory（舊版資料沒有此欄位，或只存一筆，都可還原）</summary>
-    public string? AlarmHistory { get; set; }
+    /// <summary>最近的警報紀錄，最舊的在最前面</summary>
+    public List<AlarmRecord> Alarms { get; set; } = [];
 
     /// <summary>發生中的警報碼；null 代表沒有警報（舊版資料沒有此欄位）</summary>
     public string? ActiveAlarmCode { get; set; }

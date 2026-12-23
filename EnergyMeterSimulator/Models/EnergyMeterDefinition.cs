@@ -14,7 +14,7 @@ public enum LoadState
 }
 
 /// <summary>
-/// 電流環的存檔格式（JSON）。只是資料載體，業務規則在 <see cref="EnergyMeterSimulator.Simulation.EnergyMeter"/>。
+/// 電流環的存檔格式。只是資料載體，業務規則在 <see cref="EnergyMeterSimulator.Simulation.EnergyMeter"/>。
 /// 新增欄位時要給預設值，讓舊的存檔仍能讀取。
 /// </summary>
 public sealed class EnergyMeterDefinition

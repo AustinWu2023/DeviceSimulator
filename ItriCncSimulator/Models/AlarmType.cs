@@ -17,9 +17,6 @@ public enum AlarmLevel
 /// <param name="Code">警報碼，例：2001</param>
 public sealed record AlarmType(string Code, AlarmLevel Level, string Message)
 {
-    // 下游系統把警報時間當成台灣當地時間解讀，不受主機時區影響
-    private static readonly TimeSpan TaiwanOffset = TimeSpan.FromHours(8);
-
     public static IReadOnlyList<AlarmType> All { get; } =
     [
         new("2001", AlarmLevel.Ex, "DOOR OPEN"),
@@ -33,16 +30,4 @@ public sealed record AlarmType(string Code, AlarmLevel Level, string Message)
     ];
 
     public static AlarmType? Find(string? code) => All.FirstOrDefault(a => a.Code == code?.Trim());
-
-    /// <summary>等級代號，例：EX</summary>
-    public string LevelCode => Level.ToString().ToUpperInvariant();
-
-    /// <summary>
-    /// 轉成實際設備的格式，欄位前後的空白與毫秒固定為 .000 都照實際設備，例：
-    /// <c>2026-01-01 10:00:00.000| 2003| EX |  SPINDLE OVERHEAT</c>、<c>2026-01-01 10:05:00.000| 3001| PS | 找不到加工程式</c>
-    /// </summary>
-    public string ToAlarmLogEntry(DateTimeOffset raisedAt) => string.Create(
-        System.Globalization.CultureInfo.InvariantCulture,
-        // 實際設備 EX 的訊息前面多一個空白
-        $"{raisedAt.ToOffset(TaiwanOffset):yyyy-MM-dd HH:mm:ss}.000| {Code}| {LevelCode} | {(Level == AlarmLevel.Ex ? " " : "")}{Message}");
 }

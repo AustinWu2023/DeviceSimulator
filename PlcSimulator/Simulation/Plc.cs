@@ -131,7 +131,7 @@ public sealed class Plc : ISource<PlcSettings, PlcPayload>
         if (s.Name.Length == 0) return "請輸入 PLC 名稱";
         if (s.Name.Length > MaxNameLength) return $"PLC 名稱不可超過 {MaxNameLength} 個字";
         if (s.Name.IndexOfAny(['/', '+', '#']) >= 0) return "PLC 名稱不可包含 / + # 字元";
-        if (TopicPath.ContainsWildcard(s.TopicPrefix)) return "Topic 前綴不可包含 + # 字元";
+        if (TopicPath.GetPrefixError(s.TopicPrefix) is { } prefixError) return prefixError;
         if (PublishInterval.GetValidationError(s.IntervalMs) is { } intervalError) return intervalError;
         if (s.Tags.Count == 0) return "請至少新增一個點位";
         if (s.Tags.Count > MaxTags) return $"點位不可超過 {MaxTags} 個";

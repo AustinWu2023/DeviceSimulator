@@ -1,10 +1,6 @@
-using Microsoft.Extensions.FileProviders;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using MqttBrokerManagement;
 using PlcSimulator.Models;
-using PlcSimulator.Options;
-using PlcSimulator.Persistence;
 using PlcSimulator.Simulation;
 
 namespace PlcSimulator.Tests;
@@ -14,7 +10,7 @@ public class PlcManagerTests
     private static readonly DateTimeOffset T0 = new(2026, 1, 1, 8, 0, 0, TimeSpan.Zero);
 
     private readonly ManualTime _time = new(T0);
-    private readonly MemoryStore _store = new();
+    private readonly MemoryStore<PlcDefinition> _store = new(d => d.Id);
     private readonly MqttBrokerManager _brokers = TestBrokers.Create();
     private readonly TopicRegistry _topics = new();
     private readonly PlcManager _plcs;
@@ -81,8 +77,8 @@ public class PlcManagerTests
         var id = AddPlc();
         _plcs.SetRunning(id, false);
         _plcs.SetPublishing(id, false);
-        Assert.False(_store.Saved.Single().Running);
-        Assert.False(_store.Saved.Single().PublishEnabled);
+        Assert.False(_store.Saved.Values.Single().Running);
+        Assert.False(_store.Saved.Values.Single().PublishEnabled);
 
         var saves = _store.SaveCount;
         _plcs.SetRunning(id, false);
@@ -125,18 +121,13 @@ public class PlcManagerTests
     public void A_broken_entry_does_not_stop_the_others_from_loading()
     {
         AddPlc();
-        _store.Saved.Insert(0, new PlcDefinition { Id = Guid.NewGuid(), Name = "broken" }); // 沒有點位
+        var broken = new PlcDefinition { Id = Guid.NewGuid(), Name = "broken" }; // 沒有點位
+        _store.Save([broken]);
 
-        Assert.Equal("plc-01", Assert.Single(NewManager().GetAll()).Settings.Name);
-        Assert.Equal(1, _store.BackupCount);
-    }
-
-    [Fact]
-    public void Valid_files_are_not_backed_up()
-    {
-        AddPlc();
-        NewManager();
-        Assert.Equal(0, _store.BackupCount);
+        var restarted = NewManager();
+        Assert.Equal("plc-01", Assert.Single(restarted.GetAll()).Settings.Name);
+        restarted.SaveAll();
+        Assert.Contains(broken.Id, _store.Saved.Keys); // 略過的資料仍保留在存檔中
     }
 
     [Fact]
@@ -156,30 +147,6 @@ public class PlcManagerTests
         Assert.False(_topics.IsTaken(Guid.Empty, ["factory/plc/plc-03"])); // 改名後釋放舊的 Topic
         _plcs.Remove(id);
         Assert.False(_topics.IsTaken(Guid.Empty, ["factory/plc/plc-01"]));
-    }
-
-    [Fact]
-    public void Skipped_plcs_stay_in_the_backup_after_the_next_save()
-    {
-        var directory = Directory.CreateTempSubdirectory("plc-store-tests-").FullName;
-        try
-        {
-            var store = new JsonFilePlcStore(
-                Microsoft.Extensions.Options.Options.Create(new PlcStorageOptions { PlcsFile = "plcs.json" }),
-                new FakeEnvironment(directory), NullLogger<JsonFilePlcStore>.Instance);
-            AddPlc();
-            store.Save([.. _store.Saved, new PlcDefinition { Id = Guid.NewGuid(), Name = "broken" }]);
-
-            new PlcManager(store, _brokers, new TopicRegistry(), _time, NullLogger<PlcManager>.Instance).SaveAll();
-
-            Assert.DoesNotContain("broken", File.ReadAllText(Path.Combine(directory, "plcs.json")));
-            var backup = Assert.Single(Directory.GetFiles(directory, "plcs.json.invalid-*"));
-            Assert.Contains("broken", File.ReadAllText(backup));
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
     }
 
     [Fact]
@@ -208,59 +175,5 @@ public class PlcManagerTests
     {
         Parallel.For(0, 50, _ => _plcs.Add(Settings("")));
         Assert.Equal(50, _plcs.GetAll().Select(p => p.Settings.Topic).Distinct().Count());
-    }
-
-    [Fact]
-    public void Json_file_keeps_tags_and_values()
-    {
-        var directory = Directory.CreateTempSubdirectory("plc-store-tests-").FullName;
-        try
-        {
-            JsonFilePlcStore NewStore() => new(
-                Microsoft.Extensions.Options.Options.Create(new PlcStorageOptions { PlcsFile = "data/plcs.json" }),
-                new FakeEnvironment(directory), NullLogger<JsonFilePlcStore>.Instance);
-            AddPlc();
-            NewStore().Save(_store.Saved);
-
-            var loaded = Assert.Single(NewStore().Load());
-
-            Assert.Equal(_store.Saved.Single().Tags, loaded.Tags);
-            Assert.Equal("0", loaded.Values["Count"]);
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
-    }
-
-    private sealed class FakeEnvironment(string root) : IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = "Test";
-        public string ApplicationName { get; set; } = "Test";
-        public string ContentRootPath { get; set; } = root;
-        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
-    }
-
-    private sealed class MemoryStore : IPlcStore
-    {
-        public List<PlcDefinition> Saved { get; private set; } = [];
-        public int SaveCount { get; private set; }
-        public int BackupCount { get; private set; }
-        public bool Fail { get; set; }
-
-        public IReadOnlyList<PlcDefinition> Load() => Saved;
-
-        public string Backup()
-        {
-            BackupCount++;
-            return "backup";
-        }
-
-        public void Save(IEnumerable<PlcDefinition> plcs)
-        {
-            if (Fail) throw new IOException("磁碟已滿");
-            SaveCount++;
-            Saved = [.. plcs];
-        }
     }
 }

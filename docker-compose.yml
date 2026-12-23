@@ -12,9 +12,34 @@ services:
     #   ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
     #   DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-Development}
 
-    # 保存 Web UI 新增的模擬設備（/app/data/devices）
+    environment:
+      ConnectionStrings__DeviceSimulator: Host=postgres;Database=device_simulator;Username=device_simulator;Password=${POSTGRES_PASSWORD:-device_simulator};GSS Encryption Mode=Disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    # 加密 MQTT 密碼的金鑰（/app/data/keys），以及改用資料庫之前的 JSON 存檔
     volumes:
       - mockcnc-data:/app/data
 
+  # 設備與 MQTT 連線設定。沒有對外開放連接埠，只有同一個 compose 的容器連得到
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: device_simulator
+      POSTGRES_USER: device_simulator
+      # 只在第一次建立 volume 時生效
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-device_simulator}
+    healthcheck:
+      # 用 TCP 檢查：初始化期間的暫時伺服器只開放 socket，不會被誤判為可用
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U device_simulator -d device_simulator"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    volumes:
+      - mockcnc-postgres:/var/lib/postgresql/data
+
 volumes:
   mockcnc-data:
+  mockcnc-postgres:

@@ -37,6 +37,9 @@ public class BrokerTests
         { Valid with { Host = "mqtt://x" }, "Host 只需填主機名稱或 IP，例：broker.example.com" },
         { Valid with { Port = 0 }, "Port 需介於 1 到 65535" },
         { Valid with { Port = 65536 }, "Port 需介於 1 到 65535" },
+        { Valid with { Host = new string('a', 256) }, "Host 不可超過 255 個字" },
+        { Valid with { Username = new string('a', 256) }, "帳號不可超過 255 個字" },
+        { Valid with { DefaultTopicPrefix = new string('a', 501) }, "預設 Topic 前綴不可超過 500 個字" },
         { Valid with { DefaultTopicPrefix = "a/#" }, "預設 Topic 前綴不可包含 + # 字元" },
         { Valid with { Username = "" }, "有密碼時請一併填寫帳號" }
     };
@@ -109,7 +112,7 @@ public class BrokerTests
         Assert.Equal("連線名稱「LINE 2」已存在", manager.Add(Valid with { Name = " LINE 2 " }).Error);
         Assert.Null(manager.Update(id, Valid with { Port = 1884, Password = null }).Error);
 
-        var saved = Assert.Single(store.Saved);
+        var saved = Assert.Single(store.Saved.Values);
         Assert.Equal(1884, saved.Port);
         Assert.Equal("secret", saved.Password);
     }
@@ -148,9 +151,9 @@ public class BrokerTests
         Assert.False(manager.IsAvailable(id));
     }
 
-    private static (MqttBrokerManager, FakeStore) NewManager()
+    private static (MqttBrokerManager, MemoryStore<BrokerDefinition>) NewManager()
     {
-        var store = new FakeStore();
+        var store = new MemoryStore<BrokerDefinition>(b => b.Id);
         var settings = Microsoft.Extensions.Options.Options.Create(new MqttSettings { Host = "localhost" });
         return (new MqttBrokerManager(settings, store, new FakeLifetime(), NullLoggerFactory.Instance), store);
     }

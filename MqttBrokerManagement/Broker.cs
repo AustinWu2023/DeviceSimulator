@@ -13,6 +13,8 @@ public sealed class BrokerValidationException(string message) : ArgumentExceptio
 public sealed class Broker
 {
     public const int MaxNameLength = 50;
+    public const int MaxHostLength = 255;
+    public const int MaxUsernameLength = 255;
 
     /// <summary>系統預設連線（設定檔中的 MQTT）的 Id</summary>
     public static readonly Guid SystemId = Guid.Empty;
@@ -115,9 +117,11 @@ public sealed class Broker
         if (name.Length == 0) return "請輸入連線名稱";
         if (name.Length > MaxNameLength) return $"連線名稱不可超過 {MaxNameLength} 個字";
         if (host.Length == 0) return "請輸入 Host";
+        if (host.Length > MaxHostLength) return $"Host 不可超過 {MaxHostLength} 個字";
         if (host.Any(char.IsWhiteSpace) || host.Contains("://")) return "Host 只需填主機名稱或 IP，例：broker.example.com";
         if (input.Port is < 1 or > 65535) return "Port 需介於 1 到 65535";
-        if (TopicPath.ContainsWildcard(input.DefaultTopicPrefix)) return "預設 Topic 前綴不可包含 + # 字元";
+        if (TopicPath.GetPrefixError(input.DefaultTopicPrefix, "預設 Topic 前綴") is { } prefixError) return prefixError;
+        if (input.Username?.Trim().Length > MaxUsernameLength) return $"帳號不可超過 {MaxUsernameLength} 個字";
         if (string.IsNullOrWhiteSpace(input.Username) && !string.IsNullOrEmpty(input.Password))
             return "有密碼時請一併填寫帳號";
         return null;

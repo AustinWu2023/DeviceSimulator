@@ -1,7 +1,7 @@
 namespace PlcSimulator.Models;
 
 /// <summary>
-/// PLC 的存檔格式（JSON）。只是資料載體，業務規則在 <see cref="PlcSimulator.Simulation.Plc"/>。
+/// PLC 的存檔格式。只是資料載體，業務規則在 <see cref="PlcSimulator.Simulation.Plc"/>。
 /// 新增欄位時要給預設值，讓舊的存檔仍能讀取。
 /// </summary>
 public sealed class PlcDefinition

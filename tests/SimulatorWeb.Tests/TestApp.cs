@@ -13,20 +13,23 @@ using MqttBrokerManagement;
 namespace SimulatorWeb.Tests;
 
 /// <summary>
-/// 在測試程式內啟動真正的網站，存檔放在暫存資料夾。
+/// 在測試程式內啟動真正的網站，使用測試專用的 PostgreSQL，檔案放在暫存資料夾。
 /// 設定檔裡是共用的 MQTT Broker，所以移除背景發送（連線也由它啟動），測試不會連到任何 Broker。
 /// </summary>
 internal sealed class TestApp : WebApplicationFactory<Program>
 {
+    private readonly string _connectionString;
     private readonly string _dataDirectory;
 
-    public TestApp(string dataDirectory, ManualTime time)
+    public TestApp(string connectionString, string dataDirectory, ManualTime time)
     {
+        _connectionString = connectionString;
         _dataDirectory = dataDirectory;
         Time = time;
     }
 
     public ManualTime Time { get; }
+    public bool SeedDemoData { get; init; }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -37,6 +40,9 @@ internal sealed class TestApp : WebApplicationFactory<Program>
         builder.UseSetting("Worker:IntervalMs", "2000");
         builder.UseSetting("CurrentLoop:IntervalMs", "4000");
         builder.UseSetting("Plc:IntervalMs", "5000");
+        builder.UseSetting("ConnectionStrings:DeviceSimulator", _connectionString);
+        builder.UseSetting("Database:SeedDemoData", SeedDemoData ? "true" : "false");
+        builder.UseSetting("Storage:KeysDirectory", Path.Combine(_dataDirectory, "keys"));
         builder.UseSetting("Storage:BrokersFile", Path.Combine(_dataDirectory, "brokers.json"));
         builder.UseSetting("Storage:DevicesDirectory", Path.Combine(_dataDirectory, "devices"));
         builder.UseSetting("Storage:DevicesFile", Path.Combine(_dataDirectory, "devices.json"));
@@ -56,16 +62,17 @@ internal sealed class TestApp : WebApplicationFactory<Program>
         type.GetGenericTypeDefinition() == typeof(PublishWorker<>);
 }
 
-/// <summary>每個測試使用全新的網站與空白資料</summary>
+/// <summary>每個測試使用全新的網站與空白資料庫</summary>
 public abstract class ApiTest : IDisposable
 {
     private readonly ManualTime _time = new(new DateTimeOffset(2026, 1, 1, 8, 0, 0, TimeSpan.Zero));
+    private readonly string _connectionString = TestDatabase.Create();
     private TestApp _app;
 
     protected ApiTest()
     {
         DataDirectory = Directory.CreateTempSubdirectory("simulator-web-tests-").FullName;
-        _app = new TestApp(DataDirectory, _time);
+        _app = new TestApp(_connectionString, DataDirectory, _time);
         Http = NewClient();
     }
 
@@ -74,11 +81,11 @@ public abstract class ApiTest : IDisposable
 
     protected void Advance(double seconds) => _time.Advance(seconds);
 
-    /// <summary>重新啟動網站，保留存檔</summary>
+    /// <summary>重新啟動網站，保留資料庫</summary>
     protected void Restart()
     {
         _app.Dispose();
-        _app = new TestApp(DataDirectory, _time);
+        _app = new TestApp(_connectionString, DataDirectory, _time);
         Http = NewClient();
     }
 
@@ -107,6 +114,7 @@ public abstract class ApiTest : IDisposable
     {
         _app.Dispose();
         Directory.Delete(DataDirectory, recursive: true);
+        TestDatabase.Drop(_connectionString);
         GC.SuppressFinalize(this);
     }
 }

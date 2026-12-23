@@ -21,6 +21,7 @@
     <ProjectReference Include="..\ItriCncSimulator\ItriCncSimulator.csproj" />
     <ProjectReference Include="..\MqttBrokerManagement\MqttBrokerManagement.csproj" />
     <ProjectReference Include="..\PlcSimulator\PlcSimulator.csproj" />
+    <ProjectReference Include="..\DeviceSimulator.Persistence\DeviceSimulator.Persistence.csproj" />
   </ItemGroup>
 
 </Project>

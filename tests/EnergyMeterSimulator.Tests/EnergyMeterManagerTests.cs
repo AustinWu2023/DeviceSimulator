@@ -1,5 +1,4 @@
 using EnergyMeterSimulator.Models;
-using EnergyMeterSimulator.Persistence;
 using EnergyMeterSimulator.Simulation;
 using Microsoft.Extensions.Logging.Abstractions;
 using MqttBrokerManagement;
@@ -11,7 +10,7 @@ public class EnergyMeterManagerTests
     private static readonly DateTimeOffset T0 = new(2026, 1, 1, 8, 0, 0, TimeSpan.Zero);
 
     private readonly ManualTime _time = new(T0);
-    private readonly MemoryStore _store = new();
+    private readonly MemoryStore<EnergyMeterDefinition> _store = new(d => d.Id);
     private readonly MqttBrokerManager _brokers = TestBrokers.Create();
     private readonly TopicRegistry _topics = new();
     private readonly EnergyMeterManager _meters;
@@ -34,7 +33,7 @@ public class EnergyMeterManagerTests
     {
         var id = AddMeter();
 
-        var saved = Assert.Single(_store.Saved);
+        var saved = Assert.Single(_store.Saved.Values);
         Assert.Equal((id, "meter-01", 100), (saved.Id, saved.Name, saved.TotalEnergy));
     }
 
@@ -140,12 +139,12 @@ public class EnergyMeterManagerTests
         var id = AddMeter();
 
         _meters.SwitchTo(id, LoadState.Running);
-        Assert.Equal(LoadState.Running, _store.Saved.Single().State);
+        Assert.Equal(LoadState.Running, _store.Saved.Values.Single().State);
 
         _meters.Disconnect(id);
-        Assert.False(_store.Saved.Single().PublishEnabled);
+        Assert.False(_store.Saved.Values.Single().PublishEnabled);
         _meters.Reconnect(id);
-        Assert.True(_store.Saved.Single().PublishEnabled);
+        Assert.True(_store.Saved.Values.Single().PublishEnabled);
 
         var saves = _store.SaveCount;
         _meters.SwitchTo(id, LoadState.Running); // 已經是運轉，不需再存檔
@@ -196,7 +195,7 @@ public class EnergyMeterManagerTests
 
         _meters.CheckpointIfDue(_time.Advance(1));
         Assert.Equal(saves + 1, _store.SaveCount);
-        Assert.True(_store.Saved.Single().TotalEnergy > 100);
+        Assert.True(_store.Saved.Values.Single().TotalEnergy > 100);
     }
 
     [Fact]
@@ -251,21 +250,5 @@ public class EnergyMeterManagerTests
 
         Assert.Equal(50, _meters.GetAll().Select(m => m.Settings.Topic).Distinct().Count());
         Assert.Equal(50, _store.Saved.Count);
-    }
-
-    private sealed class MemoryStore : IEnergyMeterStore
-    {
-        public List<EnergyMeterDefinition> Saved { get; private set; } = [];
-        public int SaveCount { get; private set; }
-        public bool Fail { get; set; }
-
-        public IReadOnlyList<EnergyMeterDefinition> Load() => Saved;
-
-        public void Save(IEnumerable<EnergyMeterDefinition> meters)
-        {
-            if (Fail) throw new IOException("磁碟已滿");
-            SaveCount++;
-            Saved = [.. meters];
-        }
     }
 }

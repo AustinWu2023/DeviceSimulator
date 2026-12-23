@@ -1,0 +1,494 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "DeviceSimulator 資料庫 ER Model",
+    "locale": "zh-TW",
+    "output": "database-erd.html",
+    "quality_profile": "standard"
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 110,
+    "gapY": 60
+  },
+  "entities": [
+    {
+      "id": "mqtt_brokers",
+      "label": "mqtt_brokers",
+      "sublabel": "MQTT 連線",
+      "tag": "共用",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "varchar(50)"
+        },
+        {
+          "name": "name_key",
+          "type": "varchar(50)",
+          "key": "uk"
+        },
+        {
+          "name": "host",
+          "type": "varchar(255)"
+        },
+        {
+          "name": "port",
+          "type": "integer"
+        },
+        {
+          "name": "username",
+          "type": "varchar(255) ?"
+        },
+        {
+          "name": "password_encrypted",
+          "type": "text ?"
+        },
+        {
+          "name": "use_tls",
+          "type": "boolean"
+        },
+        {
+          "name": "allow_untrusted_certificate",
+          "type": "boolean"
+        },
+        {
+          "name": "default_topic_prefix",
+          "type": "varchar(500)"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz"
+        }
+      ]
+    },
+    {
+      "id": "itri_devices",
+      "label": "itri_devices",
+      "sublabel": "ITRI 設備",
+      "tag": "ITRI",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "broker_id",
+          "type": "uuid ?",
+          "key": "fk",
+          "references": "mqtt_brokers.id"
+        },
+        {
+          "name": "name",
+          "type": "varchar(100)"
+        },
+        {
+          "name": "topic_prefix",
+          "type": "varchar(500)"
+        },
+        {
+          "name": "interval_ms",
+          "type": "integer"
+        },
+        {
+          "name": "state",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "publish_enabled",
+          "type": "boolean"
+        },
+        {
+          "name": "part_count",
+          "type": "integer"
+        },
+        {
+          "name": "runtime",
+          "type": "interval"
+        },
+        {
+          "name": "operation_time",
+          "type": "interval"
+        },
+        {
+          "name": "program",
+          "type": "varchar(50) ?"
+        },
+        {
+          "name": "active_alarm_code",
+          "type": "varchar(20) ?"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz"
+        }
+      ]
+    },
+    {
+      "id": "itri_alarm_logs",
+      "label": "itri_alarm_logs",
+      "sublabel": "ITRI 警報紀錄",
+      "tag": "ITRI",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "key": "pk"
+        },
+        {
+          "name": "device_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "itri_devices.id"
+        },
+        {
+          "name": "alarm_code",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "level",
+          "type": "varchar(10)"
+        },
+        {
+          "name": "message",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "raised_at",
+          "type": "timestamptz"
+        }
+      ]
+    },
+    {
+      "id": "energy_meters",
+      "label": "energy_meters",
+      "sublabel": "電流環",
+      "tag": "電流環",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "broker_id",
+          "type": "uuid ?",
+          "key": "fk",
+          "references": "mqtt_brokers.id"
+        },
+        {
+          "name": "name",
+          "type": "varchar(100)"
+        },
+        {
+          "name": "topic_prefix",
+          "type": "varchar(500)"
+        },
+        {
+          "name": "interval_ms",
+          "type": "integer"
+        },
+        {
+          "name": "voltage",
+          "type": "double precision"
+        },
+        {
+          "name": "running_current",
+          "type": "double precision"
+        },
+        {
+          "name": "standby_current",
+          "type": "double precision"
+        },
+        {
+          "name": "reversed",
+          "type": "boolean"
+        },
+        {
+          "name": "state",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "publish_enabled",
+          "type": "boolean"
+        },
+        {
+          "name": "total_energy",
+          "type": "double precision"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz"
+        }
+      ]
+    },
+    {
+      "id": "plcs",
+      "label": "plcs",
+      "sublabel": "PLC 與 CNC",
+      "tag": "PLC",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "broker_id",
+          "type": "uuid ?",
+          "key": "fk",
+          "references": "mqtt_brokers.id"
+        },
+        {
+          "name": "name",
+          "type": "varchar(100)"
+        },
+        {
+          "name": "topic_prefix",
+          "type": "varchar(500)"
+        },
+        {
+          "name": "interval_ms",
+          "type": "integer"
+        },
+        {
+          "name": "category",
+          "type": "varchar(30)"
+        },
+        {
+          "name": "running",
+          "type": "boolean"
+        },
+        {
+          "name": "publish_enabled",
+          "type": "boolean"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz"
+        }
+      ]
+    },
+    {
+      "id": "plc_tags",
+      "label": "plc_tags",
+      "sublabel": "PLC 點位",
+      "tag": "PLC",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "key": "pk"
+        },
+        {
+          "name": "plc_id",
+          "type": "uuid",
+          "key": [
+            "fk",
+            "uk"
+          ],
+          "references": "plcs.id"
+        },
+        {
+          "name": "name",
+          "type": "varchar(100)",
+          "key": "uk"
+        },
+        {
+          "name": "sort_order",
+          "type": "integer"
+        },
+        {
+          "name": "address",
+          "type": "varchar(50)"
+        },
+        {
+          "name": "data_type",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "mode",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "initial_value",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "min_value",
+          "type": "numeric"
+        },
+        {
+          "name": "max_value",
+          "type": "numeric"
+        },
+        {
+          "name": "step_value",
+          "type": "numeric"
+        },
+        {
+          "name": "signal",
+          "type": "varchar(30) ?"
+        },
+        {
+          "name": "current_value",
+          "type": "varchar(200) ?"
+        }
+      ]
+    },
+    {
+      "id": "cnc_states",
+      "label": "cnc_states",
+      "sublabel": "CNC 加工狀態",
+      "tag": "PLC",
+      "row": 2,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "plc_id",
+          "type": "uuid",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "plcs.id"
+        },
+        {
+          "name": "state",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "cycle_seconds",
+          "type": "double precision"
+        },
+        {
+          "name": "operation_seconds",
+          "type": "double precision"
+        },
+        {
+          "name": "part_count",
+          "type": "integer"
+        },
+        {
+          "name": "alarm_code",
+          "type": "varchar(30) ?"
+        }
+      ]
+    },
+    {
+      "id": "seed_histories",
+      "label": "seed_histories",
+      "sublabel": "初始資料紀錄",
+      "tag": "系統",
+      "row": 2,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "key",
+          "type": "varchar(100)",
+          "key": "pk"
+        },
+        {
+          "name": "applied_at",
+          "type": "timestamptz"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "itri_broker",
+      "from": "itri_devices",
+      "to": "mqtt_brokers",
+      "label": "使用",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "toOptional": true,
+      "identifying": false
+    },
+    {
+      "id": "meter_broker",
+      "from": "energy_meters",
+      "to": "mqtt_brokers",
+      "label": "使用",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "toOptional": true,
+      "identifying": false
+    },
+    {
+      "id": "plc_broker",
+      "from": "plcs",
+      "to": "mqtt_brokers",
+      "label": "使用",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "toOptional": true,
+      "identifying": false
+    },
+    {
+      "id": "alarm_device",
+      "from": "itri_alarm_logs",
+      "to": "itri_devices",
+      "label": "屬於",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true
+    },
+    {
+      "id": "tag_plc",
+      "from": "plc_tags",
+      "to": "plcs",
+      "label": "屬於",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true
+    },
+    {
+      "id": "cnc_plc",
+      "from": "cnc_states",
+      "to": "plcs",
+      "label": "屬於",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "fromOptional": true
+    }
+  ]
+}

@@ -30,10 +30,10 @@ public abstract class PublishWorker<TJob>(MqttBrokerManager brokers, TimeProvide
     /// <summary>回報發送結果，error 為 null 代表成功</summary>
     protected abstract void ReportPublished(TJob job, DateTimeOffset at, string? error);
 
-    /// <summary>距離上次存檔夠久時，把記憶體中的累計值寫回檔案</summary>
+    /// <summary>距離上次存檔夠久時，存檔記憶體中的累計值</summary>
     protected abstract void CheckpointIfDue(DateTimeOffset now);
 
-    /// <summary>關閉時把目前狀態完整寫回檔案</summary>
+    /// <summary>關閉時完整存檔目前狀態</summary>
     protected abstract void SaveAll();
 
     protected sealed override async Task ExecuteAsync(CancellationToken stoppingToken)

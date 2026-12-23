@@ -1,7 +1,6 @@
 using MqttBrokerManagement;
 using ItriCncSimulator.Infrastructure.MqttMessageBuilder;
 using ItriCncSimulator.Models;
-using ItriCncSimulator.Persistence;
 
 namespace ItriCncSimulator.Simulation;
 
@@ -44,10 +43,10 @@ public sealed record ItriPublishJob(Guid SourceId, Guid BrokerId, string Name, s
 /// </summary>
 public sealed class DeviceManager : SourceManager<Device, DeviceSettings, ItriCnc, ItriPublishJob, DeviceSnapshot>
 {
-    private readonly IDeviceStore _store;
+    private readonly IDefinitionStore<DeviceDefinition> _store;
     private readonly IMachineSignals _signals;
 
-    public DeviceManager(IDeviceStore store, MqttBrokerManager brokers, TopicRegistry topics, IMachineSignals signals,
+    public DeviceManager(IDefinitionStore<DeviceDefinition> store, MqttBrokerManager brokers, TopicRegistry topics, IMachineSignals signals,
         TimeProvider time, ILogger<DeviceManager> logger) : base(brokers, topics, time, logger)
     {
         _store = store;
@@ -103,24 +102,13 @@ public sealed class DeviceManager : SourceManager<Device, DeviceSettings, ItriCn
     protected override string DescribeState(Device d) =>
         $"{d.State}{(d.PublishEnabled ? "" : "（停止發送）")}{(d.ActiveAlarm is { } a ? $"（警報 {a.Code}）" : "")}";
 
-    // 每台設備各自一個檔案，只寫有改變的；其中一台失敗不影響其他台
+    protected override void Save(IReadOnlyCollection<Device> devices, DateTimeOffset now) =>
+        _store.Save([.. devices.Select(d => d.ToDefinition(now))]);
 
-    protected override void SaveSources(DateTimeOffset now)
-    {
-        foreach (var d in Sources) SaveChanged(d, now);
-    }
-
-    protected override void SaveChanged(Device d, DateTimeOffset now) =>
-        TrySave(() => _store.Save(d.ToDefinition(now)), $"{d.Settings.BaseTopic} 存檔失敗");
-
-    protected override void SaveRemoved(Device d, DateTimeOffset now) =>
-        TrySave(() => _store.Delete(d.Id), $"刪除 {d.Settings.BaseTopic} 的存檔失敗，重啟後可能會再出現");
+    protected override void Delete(Guid id) => _store.Delete(id);
 
     /// <summary>停止發送的設備不會累計，不需要定期存檔</summary>
-    protected override void SaveCheckpoint(DateTimeOffset now)
-    {
-        foreach (var d in Sources.Where(d => d.PublishEnabled)) SaveChanged(d, now);
-    }
+    protected override bool NeedsCheckpoint(Device d) => d.PublishEnabled;
 
     private static DeviceResult ToResult(SourceResult<DeviceSnapshot> r) =>
         r.NotFound ? DeviceResult.Missing() : new(r.Snapshot, r.Error);

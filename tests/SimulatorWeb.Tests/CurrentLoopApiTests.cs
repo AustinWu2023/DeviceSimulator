@@ -85,7 +85,6 @@ public class CurrentLoopApiTests : ApiTest
         Restart();
 
         Assert.Equal("Running", Text(await GetJson($"/api/power-analyzers/{id}"), "state"));
-        Assert.True(File.Exists(Path.Combine(DataDirectory, "current-loops.json")));
     }
 
     [Fact]

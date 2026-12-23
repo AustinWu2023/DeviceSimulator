@@ -8,6 +8,7 @@ COPY ./ItriCncSimulator/ItriCncSimulator.csproj ./ItriCncSimulator/
 COPY ./EnergyMeterSimulator/EnergyMeterSimulator.csproj ./EnergyMeterSimulator/
 COPY ./PlcSimulator/PlcSimulator.csproj ./PlcSimulator/
 COPY ./MqttBrokerManagement/MqttBrokerManagement.csproj ./MqttBrokerManagement/
+COPY ./DeviceSimulator.Persistence/DeviceSimulator.Persistence.csproj ./DeviceSimulator.Persistence/
 COPY ./DeviceSimulator.ServiceDefaults/DeviceSimulator.ServiceDefaults.csproj ./DeviceSimulator.ServiceDefaults/
 # 如果有 NuGet.Config 或 Directory.Packages.props 也建議一起 COPY
 # COPY ./NuGet.Config ./
@@ -46,7 +47,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# 非 root 執行；/app/data 存放設備設定（需掛載 volume 才能在重建容器後保留）
+# 非 root 執行；/app/data 存放加密 MQTT 密碼的金鑰與舊的 JSON 存檔（需掛載 volume 才能在重建容器後保留）
 RUN useradd -m -u 10001 appuser \
     && mkdir -p /app/data && chown appuser:appuser /app/data
 

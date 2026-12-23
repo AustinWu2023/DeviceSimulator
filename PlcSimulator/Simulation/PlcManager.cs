@@ -1,6 +1,5 @@
 using MqttBrokerManagement;
 using PlcSimulator.Models;
-using PlcSimulator.Persistence;
 
 namespace PlcSimulator.Simulation;
 
@@ -95,17 +94,14 @@ public sealed class PlcManager : SourceManager<Plc, PlcSettings, PlcPayload, Plc
         _ => CncProfile.Of(category)?.Tags ?? DefaultTags
     };
 
-    private readonly IPlcStore _store;
-    private readonly ILogger<PlcManager> _logger;
+    private readonly IDefinitionStore<PlcDefinition> _store;
 
-    public PlcManager(IPlcStore store, MqttBrokerManager brokers, TopicRegistry topics, TimeProvider time,
+    public PlcManager(IDefinitionStore<PlcDefinition> store, MqttBrokerManager brokers, TopicRegistry topics, TimeProvider time,
         ILogger<PlcManager> logger) : base(brokers, topics, time, logger)
     {
         _store = store;
-        _logger = logger;
 
         var now = time.GetUtcNow();
-        var skipped = false;
         foreach (var def in _store.Load())
         {
             try
@@ -114,30 +110,15 @@ public sealed class PlcManager : SourceManager<Plc, PlcSettings, PlcPayload, Plc
             }
             catch (PlcValidationException ex)
             {
-                // 略過壞掉的一台，不影響其他 PLC 與服務啟動
-                _logger.LogError(ex, "[Plc] 存檔中的 {Name} 設定不正確，已略過", def.Name);
-                skipped = true;
+                // 略過壞掉的一台，不影響其他 PLC 與服務啟動；存檔不會被刪除
+                logger.LogError(ex, "[Plc] 存檔中的 {Name} 設定不正確，已略過", def.Name);
             }
         }
-        if (skipped) BackupStore();
     }
 
     protected override string Kind => " PLC ";
     protected override string LogTag => "Plc";
     protected override string DefaultNamePrefix => "plc-";
-
-    /// <summary>略過的 PLC 不在記憶體中，下次存檔就會從檔案消失，所以先保留原檔</summary>
-    private void BackupStore()
-    {
-        try
-        {
-            _logger.LogWarning("[Plc] 有 PLC 未載入，原始存檔已備份為 {Backup}", _store.Backup());
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "[Plc] 備份存檔失敗，未載入的 PLC 會在下次存檔後遺失");
-        }
-    }
 
     /// <summary>由 MQTT 連線的預設前綴推算 PLC 的前綴：在後面加上 /plc（例：factory/line1 → factory/line1/plc）</summary>
     public static string DefaultPrefix(string? brokerPrefix) => TopicPath.Join(brokerPrefix, "plc");
@@ -177,7 +158,10 @@ public sealed class PlcManager : SourceManager<Plc, PlcSettings, PlcPayload, Plc
     protected override string DescribeState(Plc p) =>
         $"{(p.Running ? "RUN" : "STOP")}{(p.CncState is { } cnc ? $" {cnc}" : "")}{(p.PublishEnabled ? "" : "（停止發送）")}";
 
-    protected override void SaveSources(DateTimeOffset now) => TrySave(() => _store.Save(Sources.Select(p => p.ToDefinition())));
+    protected override void Save(IReadOnlyCollection<Plc> plcs, DateTimeOffset now) =>
+        _store.Save([.. plcs.Select(p => p.ToDefinition())]);
+
+    protected override void Delete(Guid id) => _store.Delete(id);
 
     private static PlcResult ToResult(SourceResult<PlcSnapshot> r) => r.NotFound ? PlcResult.Missing() : new(r.Snapshot, r.Error);
 

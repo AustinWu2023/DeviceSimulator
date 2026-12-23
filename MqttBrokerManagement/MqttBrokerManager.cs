@@ -57,18 +57,20 @@ public sealed class MqttBrokerManager : IAsyncDisposable
     private readonly Broker _systemBroker;
     private readonly HashSet<Guid> _removing = []; // 正在確認能否刪除的連線，期間不可再被選用
     private readonly string _clientIdPrefix;
-    private readonly IBrokerStore _store;
+    private readonly IDefinitionStore<BrokerDefinition> _store;
+    private readonly PendingWrites<Broker> _writes;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<MqttBrokerManager> _logger;
     private readonly CancellationToken _appStopping;
     private bool _started;
 
-    public MqttBrokerManager(IOptions<MqttSettings> settings, IBrokerStore store,
+    public MqttBrokerManager(IOptions<MqttSettings> settings, IDefinitionStore<BrokerDefinition> store,
         IHostApplicationLifetime lifetime, ILoggerFactory loggerFactory)
     {
         _store = store;
         _loggerFactory = loggerFactory;
         _logger = loggerFactory.CreateLogger<MqttBrokerManager>();
+        _writes = new PendingWrites<Broker>(b => b.Id, _logger, "MQTT");
         _appStopping = lifetime.ApplicationStopping;
 
         _clientIdPrefix = settings.Value.ClientIdPrefix;
@@ -122,7 +124,7 @@ public sealed class MqttBrokerManager : IAsyncDisposable
 
             var broker = Broker.Create(input, DateTimeOffset.UtcNow);
             _userBrokers.Add(broker);
-            Persist();
+            Persist([broker]);
             if (_started) Connect(broker);
             _logger.LogInformation("[MQTT] 新增連線 {Name} mqtt://{Host}:{Port}", broker.Name, broker.Host, broker.Port);
             return new BrokerResult(ToSnapshot(broker));
@@ -139,7 +141,7 @@ public sealed class MqttBrokerManager : IAsyncDisposable
             if (FindRuleViolation(input, exceptId: id) is { } error) return BrokerResult.Fail(error);
 
             broker.Reconfigure(input);
-            Persist();
+            Persist([broker]);
             if (_started) Connect(broker); // 用新設定重新連線
             _logger.LogInformation("[MQTT] 更新連線 {Name} mqtt://{Host}:{Port}", broker.Name, broker.Host, broker.Port);
             return new BrokerResult(ToSnapshot(broker));
@@ -168,7 +170,7 @@ public sealed class MqttBrokerManager : IAsyncDisposable
                 var broker = _userBrokers.First(b => b.Id == id);
                 var snapshot = ToSnapshot(broker);
                 _userBrokers.Remove(broker);
-                Persist();
+                _writes.Delete(id, _store.Delete);
                 Disconnect(id);
                 _logger.LogInformation("[MQTT] 刪除連線 {Name}", broker.Name);
                 return new BrokerResult(snapshot);
@@ -235,17 +237,14 @@ public sealed class MqttBrokerManager : IAsyncDisposable
             c?.ConnectedSince);
     }
 
-    private void Persist()
+    /// <summary>重試先前失敗的存檔，沒有失敗時不做任何事。由各模組存檔前呼叫</summary>
+    internal void RetryUnsaved()
     {
-        try
-        {
-            _store.Save(_userBrokers.Select(b => b.ToDefinition()));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "[MQTT] 連線設定存檔失敗");
-        }
+        lock (_gate) Persist([]);
     }
+
+    private void Persist(IEnumerable<Broker> changed) =>
+        _writes.Save(changed, _userBrokers, items => _store.Save([.. items.Select(b => b.ToDefinition())]), _store.Delete);
 
     public async ValueTask DisposeAsync()
     {
