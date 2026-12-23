@@ -72,6 +72,9 @@ public sealed class Plc : ISource<PlcSettings, PlcPayload>
     /// <summary>CNC 發生中的警報，沒有警報或通用類別時為 null</summary>
     public CncAlarm? ActiveAlarm => _cnc?.ActiveAlarm;
 
+    /// <summary>CNC 目前的生產狀況，通用類別為 null</summary>
+    public ProductionStatus? Production => _cnc?.ProductionOf(Running);
+
     // 最近一次發送的結果
     public PlcPayload? LastData { get; private set; }
     public DateTimeOffset? LastPublishedAt { get; private set; }

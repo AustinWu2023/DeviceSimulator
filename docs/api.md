@@ -213,6 +213,27 @@ Mazak 緊急停止時會自動發生 3 號警報 EMERGENCY STOP，SINUMERIK 為 
 
 編輯時，型別、變化方式與 `initialValue` 都沒變，且目前的值仍在上下限內的點位會保留目前的值，其他點位從起始值重新開始。連動的點位一律為 CNC 目前的值，編輯不會中斷加工循環。
 
+### 生產紀錄
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| GET | `/api/production-runs` | 查詢 ITRI 設備與 CNC 的每次生產，最近開始的在最前面 |
+| GET | `/api/production-runs/{id}` | 取得單筆紀錄與期間的事件（`events`） |
+
+只能查詢。刪除設備後紀錄仍保留；進行中的紀錄每 30 秒更新一次數值。怎樣算一次生產見 [production-history-design.md](production-history-design.md#怎樣算一次生產)。
+
+篩選條件（全部可省略）：
+
+| 參數 | 說明 |
+|---|---|
+| `sourceId` | 設備 Id，已刪除的設備也可以查 |
+| `sourceType` | `Itri`、`Cnc` |
+| `status` | `Running`、`Paused`、`Finished` |
+| `from`、`to` | 開始時間的範圍，包含 `from`、不包含 `to`。使用 ISO 8601，例：`2026-01-01T00:00:00Z`；用 `+08:00` 時，網址中的 `+` 要寫成 `%2B` |
+| `page`、`pageSize` | 第幾頁（從 1 開始）、每頁筆數（1～200，預設 50） |
+
+清單回應為 `items`、`total`、`page`、`pageSize`。每筆的 `partCount` 是這次的產量，`activeSeconds` 與 `pausedSeconds` 是加工與暫停的秒數；網站關閉的期間不計入兩者。
+
 ### MQTT 連線
 
 > 舊網址 `/api/brokers/...` 仍可呼叫，與 `/api/mqtt-brokers/...` 是同一組 API（伺服器內部改寫，不轉址），新的呼叫端請使用 `/api/mqtt-brokers`。回應欄位名稱不變。

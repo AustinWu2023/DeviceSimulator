@@ -96,13 +96,15 @@ public sealed class PlcManager : SourceManager<Plc, PlcSettings, PlcPayload, Plc
 
     private readonly IDefinitionStore<PlcDefinition> _store;
 
-    public PlcManager(IDefinitionStore<PlcDefinition> store, MqttBrokerManager brokers, TopicRegistry topics, TimeProvider time,
+    public PlcManager(IDefinitionStore<PlcDefinition> store, IProductionRunStore runs, MqttBrokerManager brokers, TopicRegistry topics, TimeProvider time,
         ILogger<PlcManager> logger) : base(brokers, topics, time, logger)
     {
         _store = store;
 
         var now = time.GetUtcNow();
-        foreach (var def in _store.Load())
+        var saved = _store.Load();
+        Production = new ProductionRecorder(runs, ProductionSourceType.Cnc, saved.Select(d => d.Id), now, logger);
+        foreach (var def in saved)
         {
             try
             {
@@ -154,6 +156,8 @@ public sealed class PlcManager : SourceManager<Plc, PlcSettings, PlcPayload, Plc
         settings.Category == current.Settings.Category ? null : Plc.CategoryChangedError;
 
     protected override PlcPublishJob ToJob(Plc p, PlcPayload data) => new(p.Id, p.Settings.BrokerId, p.Settings.Topic, data);
+
+    protected override ProductionStatus? ProductionOf(Plc p, DateTimeOffset now) => p.Production;
 
     protected override string DescribeState(Plc p) =>
         $"{(p.Running ? "RUN" : "STOP")}{(p.CncState is { } cnc ? $" {cnc}" : "")}{(p.PublishEnabled ? "" : "（停止發送）")}";

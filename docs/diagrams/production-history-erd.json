@@ -1,0 +1,393 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "生產紀錄與設備數據 ER Model",
+    "locale": "zh-TW",
+    "output": "production-history-erd.html",
+    "quality_profile": "standard"
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 110,
+    "gapY": 60
+  },
+  "entities": [
+    {
+      "id": "itri_devices",
+      "label": "itri_devices",
+      "sublabel": "現有，只列相關欄位",
+      "tag": "PostgreSQL 現有",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "varchar(100)"
+        },
+        {
+          "name": "state",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "part_count",
+          "type": "integer"
+        },
+        {
+          "name": "operation_time",
+          "type": "interval"
+        },
+        {
+          "name": "program",
+          "type": "varchar(50) ?"
+        }
+      ]
+    },
+    {
+      "id": "plcs",
+      "label": "plcs",
+      "sublabel": "現有，只列相關欄位",
+      "tag": "PostgreSQL 現有",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "varchar(100)"
+        },
+        {
+          "name": "category",
+          "type": "varchar(30)"
+        },
+        {
+          "name": "running",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": "production_runs",
+      "label": "production_runs",
+      "sublabel": "生產紀錄",
+      "tag": "PostgreSQL 新增",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "source_type",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "source_id",
+          "type": "uuid"
+        },
+        {
+          "name": "source_name",
+          "type": "varchar(100)"
+        },
+        {
+          "name": "program",
+          "type": "varchar(50) ?"
+        },
+        {
+          "name": "status",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "started_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "ended_at",
+          "type": "timestamptz ?"
+        },
+        {
+          "name": "end_reason",
+          "type": "varchar(20) ?"
+        },
+        {
+          "name": "part_count_at_start",
+          "type": "integer"
+        },
+        {
+          "name": "part_count",
+          "type": "integer"
+        },
+        {
+          "name": "active_seconds",
+          "type": "double precision"
+        },
+        {
+          "name": "paused_seconds",
+          "type": "double precision"
+        },
+        {
+          "name": "alarm_count",
+          "type": "integer"
+        },
+        {
+          "name": "event_count",
+          "type": "integer"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz"
+        }
+      ]
+    },
+    {
+      "id": "production_run_events",
+      "label": "production_run_events",
+      "sublabel": "生產期間的事件",
+      "tag": "PostgreSQL 新增",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "run_id",
+          "type": "uuid",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "production_runs.id"
+        },
+        {
+          "name": "sequence",
+          "type": "integer",
+          "key": "pk"
+        },
+        {
+          "name": "type",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "occurred_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "reason",
+          "type": "varchar(30) ?"
+        },
+        {
+          "name": "alarm_code",
+          "type": "varchar(30) ?"
+        },
+        {
+          "name": "message",
+          "type": "varchar(200) ?"
+        }
+      ]
+    },
+    {
+      "id": "itri_telemetry",
+      "label": "itri_telemetry",
+      "sublabel": "ITRI 每次發送一筆",
+      "tag": "InfluxDB 新增",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "time",
+          "type": "timestamp",
+          "key": "pk"
+        },
+        {
+          "name": "source_id",
+          "type": "tag",
+          "key": "pk"
+        },
+        {
+          "name": "source_name",
+          "type": "tag",
+          "key": "pk"
+        },
+        {
+          "name": "operating_mode",
+          "type": "integer"
+        },
+        {
+          "name": "operating_status",
+          "type": "integer"
+        },
+        {
+          "name": "alarm_status",
+          "type": "boolean"
+        },
+        {
+          "name": "part_count",
+          "type": "integer"
+        },
+        {
+          "name": "runtime_seconds",
+          "type": "float"
+        },
+        {
+          "name": "operation_seconds",
+          "type": "float"
+        },
+        {
+          "name": "cycle_seconds",
+          "type": "float"
+        },
+        {
+          "name": "program",
+          "type": "string"
+        },
+        {
+          "name": "is_connected",
+          "type": "boolean"
+        },
+        {
+          "name": "published",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": "energy_telemetry",
+      "label": "energy_telemetry",
+      "sublabel": "電流環每次發送一筆",
+      "tag": "InfluxDB 新增",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "time",
+          "type": "timestamp",
+          "key": "pk"
+        },
+        {
+          "name": "source_id",
+          "type": "tag",
+          "key": "pk"
+        },
+        {
+          "name": "source_name",
+          "type": "tag",
+          "key": "pk"
+        },
+        {
+          "name": "voltage",
+          "type": "float"
+        },
+        {
+          "name": "current_ma",
+          "type": "float"
+        },
+        {
+          "name": "power_w",
+          "type": "float"
+        },
+        {
+          "name": "power_factor",
+          "type": "float"
+        },
+        {
+          "name": "total_energy_kwh",
+          "type": "float"
+        },
+        {
+          "name": "frequency",
+          "type": "float"
+        },
+        {
+          "name": "published",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": "plc_telemetry",
+      "label": "plc_telemetry",
+      "sublabel": "PLC / CNC 每個點位一筆",
+      "tag": "InfluxDB 新增",
+      "row": 2,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "time",
+          "type": "timestamp",
+          "key": "pk"
+        },
+        {
+          "name": "source_id",
+          "type": "tag",
+          "key": "pk"
+        },
+        {
+          "name": "tag_name",
+          "type": "tag",
+          "key": "pk"
+        },
+        {
+          "name": "source_name",
+          "type": "tag",
+          "key": "pk"
+        },
+        {
+          "name": "value",
+          "type": "float ?"
+        },
+        {
+          "name": "text",
+          "type": "string ?"
+        },
+        {
+          "name": "published",
+          "type": "boolean"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "itri_run",
+      "from": "itri_devices",
+      "to": "production_runs",
+      "label": "無外來鍵",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "fromOptional": true,
+      "toOptional": true,
+      "identifying": false
+    },
+    {
+      "id": "plc_run",
+      "from": "plcs",
+      "to": "production_runs",
+      "label": "CNC，無外來鍵",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "fromOptional": true,
+      "toOptional": true,
+      "identifying": false
+    },
+    {
+      "id": "run_event",
+      "from": "production_runs",
+      "to": "production_run_events",
+      "label": "包含",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "fromOptional": false,
+      "toOptional": true,
+      "identifying": true
+    }
+  ]
+}

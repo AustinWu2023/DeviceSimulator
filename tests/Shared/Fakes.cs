@@ -32,6 +32,26 @@ internal sealed class MemoryStore<T>(Func<T, Guid> idOf) : IDefinitionStore<T>
     }
 }
 
+/// <summary>存在記憶體的生產紀錄，事件會累積，Fail 為 true 時模擬資料庫中斷</summary>
+internal sealed class MemoryRunStore : IProductionRunStore
+{
+    private readonly Dictionary<Guid, ProductionRunDefinition> _saved = [];
+    public bool Fail { get; set; }
+
+    /// <summary>所有紀錄，最早開始的在最前面</summary>
+    public IReadOnlyList<ProductionRunDefinition> Runs => [.. _saved.Values.OrderBy(r => r.StartedAt)];
+
+    public IReadOnlyList<ProductionRunDefinition> LoadOpen(ProductionSourceType sourceType) =>
+        [.. _saved.Values.Where(r => r.SourceType == sourceType && r.EndedAt is null).Select(r => r with { Events = [] })];
+
+    public void Save(IReadOnlyCollection<ProductionRunDefinition> runs)
+    {
+        if (Fail) throw new IOException("資料庫中斷");
+        foreach (var run in runs)
+            _saved[run.Id] = run with { Events = [.. _saved.GetValueOrDefault(run.Id)?.Events ?? [], .. run.Events] };
+    }
+}
+
 internal sealed class FakeLifetime : IHostApplicationLifetime
 {
     public CancellationToken ApplicationStarted => CancellationToken.None;
