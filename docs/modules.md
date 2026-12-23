@@ -61,6 +61,7 @@
 - 頁面繼承 `LivePageBase`，就會每秒自動更新。
 - 存檔要使用新的檔名，並放在 `data/` 底下，重建容器後才會保留。
 - 沒有註冊 `IBrokerUsage` 時，使用中的 MQTT 連線會被誤刪。
+- Manager 要在還原、新增、編輯、刪除時更新共用的 `TopicRegistry`，否則無法發現與其他模組重複的 Topic。
 
 ### 2. 加入方案
 

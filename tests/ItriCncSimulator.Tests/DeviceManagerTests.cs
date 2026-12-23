@@ -13,12 +13,13 @@ public class DeviceManagerTests
     private readonly ManualTime _time = new(T0);
     private readonly MemoryStore _store = new();
     private readonly MqttBrokerManager _brokers = TestBrokers.Create();
+    private readonly TopicRegistry _topics = new();
     private readonly DeviceManager _devices;
 
     public DeviceManagerTests() => _devices = NewManager();
 
     private DeviceManager NewManager() =>
-        new(_store, _brokers, new RandomMachineSignals(), _time, NullLogger<DeviceManager>.Instance);
+        new(_store, _brokers, _topics, new RandomMachineSignals(), _time, NullLogger<DeviceManager>.Instance);
 
     private static DeviceSettings Settings(string name = "CNC-01", Guid brokerId = default) =>
         new(name, "factory/line1", brokerId, 1000);
@@ -35,6 +36,16 @@ public class DeviceManagerTests
 
         Assert.Equal("CNC-01", _store.Saved[id].Name);
         Assert.Equal("factory/line1/CNC-01", _devices.Get(id)!.BaseTopic);
+    }
+
+    [Fact]
+    public void Any_published_topic_used_by_another_module_is_rejected()
+    {
+        _topics.TryClaim(Guid.NewGuid(), " PLC ", Guid.Empty, ["factory/line1/CNC-01/controller/partcount"]);
+        _topics.TryClaim(Guid.NewGuid(), " PLC ", Guid.Empty, ["factory/line1/CNC-02"]); // 只是上層路徑，不會收到相同訊息
+
+        Assert.Contains("已被其他 PLC 使用", _devices.Add(Settings()).Error);
+        Assert.Null(_devices.Add(Settings("CNC-02")).Error);
     }
 
     [Fact]

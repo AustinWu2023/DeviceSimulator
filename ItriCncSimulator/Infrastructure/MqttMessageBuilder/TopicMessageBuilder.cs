@@ -39,6 +39,10 @@ public class TopicMessageBuilder
         }
     }
 
+    /// <summary>一台設備會發送的所有 Topic，用來檢查是否與其他設備重複</summary>
+    public static IEnumerable<string> TopicsOf(string deviceName, string? rootPrefix) =>
+        BuildItriCncMessages(deviceName, new ItriCnc { Controller = new() }, rootPrefix).Select(m => m.topic);
+
     /// <summary>
     /// 全小寫是 ITRI 設備實際送出的 Topic 格式（例：alarmstatus），不套用本專案的命名規範。
     /// MQTT Topic 會區分大小寫，改成駝峰（alarmStatus）下游會收不到。

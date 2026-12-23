@@ -16,11 +16,12 @@ public class PlcManagerTests
     private readonly ManualTime _time = new(T0);
     private readonly MemoryStore _store = new();
     private readonly MqttBrokerManager _brokers = TestBrokers.Create();
+    private readonly TopicRegistry _topics = new();
     private readonly PlcManager _plcs;
 
     public PlcManagerTests() => _plcs = NewManager();
 
-    private PlcManager NewManager() => new(_store, _brokers, _time, NullLogger<PlcManager>.Instance);
+    private PlcManager NewManager() => new(_store, _brokers, _topics, _time, NullLogger<PlcManager>.Instance);
 
     private static PlcSettings Settings(string name = "plc-01", Guid brokerId = default) =>
         new(name, "factory/plc", brokerId, 1000, [new("Count", "D100", PlcDataType.Int32, PlcTagMode.Increment, "0", 0, 1000)]);
@@ -127,6 +128,58 @@ public class PlcManagerTests
         _store.Saved.Insert(0, new PlcDefinition { Id = Guid.NewGuid(), Name = "broken" }); // 沒有點位
 
         Assert.Equal("plc-01", Assert.Single(NewManager().GetAll()).Settings.Name);
+        Assert.Equal(1, _store.BackupCount);
+    }
+
+    [Fact]
+    public void Valid_files_are_not_backed_up()
+    {
+        AddPlc();
+        NewManager();
+        Assert.Equal(0, _store.BackupCount);
+    }
+
+    [Fact]
+    public void Topics_used_by_another_module_are_rejected_until_released()
+    {
+        var other = Guid.NewGuid();
+        _topics.TryClaim(other, "電流環", Guid.Empty, ["factory/plc/plc-01"]);
+
+        Assert.Contains("已被其他電流環使用", _plcs.Add(Settings()).Error);
+        Assert.Equal("plc-02", _plcs.Add(Settings("")).Plc!.Settings.Name); // 自動命名會跳過
+        var id = AddPlc("plc-03");
+        Assert.Contains("已被其他電流環使用", _plcs.Update(id, Settings()).Error);
+        Assert.Equal("plc-03", _plcs.Get(id)!.Settings.Name);
+
+        _topics.Release(other);
+        Assert.Null(_plcs.Update(id, Settings()).Error);
+        Assert.False(_topics.IsTaken(Guid.Empty, ["factory/plc/plc-03"])); // 改名後釋放舊的 Topic
+        _plcs.Remove(id);
+        Assert.False(_topics.IsTaken(Guid.Empty, ["factory/plc/plc-01"]));
+    }
+
+    [Fact]
+    public void Skipped_plcs_stay_in_the_backup_after_the_next_save()
+    {
+        var directory = Directory.CreateTempSubdirectory("plc-store-tests-").FullName;
+        try
+        {
+            var store = new JsonFilePlcStore(
+                Microsoft.Extensions.Options.Options.Create(new PlcStorageOptions { PlcsFile = "plcs.json" }),
+                new FakeEnvironment(directory), NullLogger<JsonFilePlcStore>.Instance);
+            AddPlc();
+            store.Save([.. _store.Saved, new PlcDefinition { Id = Guid.NewGuid(), Name = "broken" }]);
+
+            new PlcManager(store, _brokers, new TopicRegistry(), _time, NullLogger<PlcManager>.Instance).SaveAll();
+
+            Assert.DoesNotContain("broken", File.ReadAllText(Path.Combine(directory, "plcs.json")));
+            var backup = Assert.Single(Directory.GetFiles(directory, "plcs.json.invalid-*"));
+            Assert.Contains("broken", File.ReadAllText(backup));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     [Fact]
@@ -192,9 +245,16 @@ public class PlcManagerTests
     {
         public List<PlcDefinition> Saved { get; private set; } = [];
         public int SaveCount { get; private set; }
+        public int BackupCount { get; private set; }
         public bool Fail { get; set; }
 
         public IReadOnlyList<PlcDefinition> Load() => Saved;
+
+        public string Backup()
+        {
+            BackupCount++;
+            return "backup";
+        }
 
         public void Save(IEnumerable<PlcDefinition> plcs)
         {

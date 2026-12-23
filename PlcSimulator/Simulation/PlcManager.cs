@@ -98,34 +98,57 @@ public sealed class PlcManager : IBrokerUsage
         _ => CncProfile.Of(category)?.Tags ?? DefaultTags
     };
 
+    /// <summary>設備種類，用於 Topic 重複的錯誤訊息</summary>
+    private const string Kind = " PLC ";
+
     private readonly object _gate = new();
     private readonly List<Plc> _plcs = [];
     private readonly IPlcStore _store;
     private readonly MqttBrokerManager _brokers;
+    private readonly TopicRegistry _topics;
     private readonly TimeProvider _time;
     private readonly ILogger<PlcManager> _logger;
     private DateTimeOffset _lastCheckpoint;
 
-    public PlcManager(IPlcStore store, MqttBrokerManager brokers, TimeProvider time, ILogger<PlcManager> logger)
+    public PlcManager(IPlcStore store, MqttBrokerManager brokers, TopicRegistry topics, TimeProvider time, ILogger<PlcManager> logger)
     {
         _store = store;
         _brokers = brokers;
+        _topics = topics;
         _time = time;
         _logger = logger;
 
         var now = _time.GetUtcNow();
         _lastCheckpoint = now;
+        var skipped = false;
         foreach (var def in _store.Load())
         {
             try
             {
-                _plcs.Add(Plc.Restore(def, now));
+                var plc = Plc.Restore(def, now);
+                _plcs.Add(plc);
+                RestoreTopics(plc.Id, plc.Settings);
             }
             catch (PlcValidationException ex)
             {
                 // 略過壞掉的一台，不影響其他 PLC 與服務啟動
                 _logger.LogError(ex, "[Plc] 存檔中的 {Name} 設定不正確，已略過", def.Name);
+                skipped = true;
             }
+        }
+        if (skipped) BackupStore();
+    }
+
+    /// <summary>略過的 PLC 不在記憶體中，下次存檔就會從檔案消失，所以先保留原檔</summary>
+    private void BackupStore()
+    {
+        try
+        {
+            _logger.LogWarning("[Plc] 有 PLC 未載入，原始存檔已備份為 {Backup}", _store.Backup());
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[Plc] 備份存檔失敗，未載入的 PLC 會在下次存檔後遺失");
         }
     }
 
@@ -156,6 +179,7 @@ public sealed class PlcManager : IBrokerUsage
             if (FindRuleViolation(settings, exceptId: null) is { } error) return PlcResult.Fail(error);
 
             var plc = Plc.Create(settings, _time.GetUtcNow());
+            if (ClaimTopics(plc.Id, plc.Settings) is { } conflict) return PlcResult.Fail(conflict);
             _plcs.Add(plc);
             Persist();
             _logger.LogInformation("[Plc] 新增 {Topic}", plc.Settings.Topic);
@@ -171,6 +195,7 @@ public sealed class PlcManager : IBrokerUsage
             if (settings.Category != plc.Settings.Category) return PlcResult.Fail(Plc.CategoryChangedError);
             if (FindRuleViolation(settings, exceptId: id) is { } error) return PlcResult.Fail(error);
 
+            if (ClaimTopics(id, settings.Normalized()) is { } conflict) return PlcResult.Fail(conflict);
             plc.Reconfigure(settings, _time.GetUtcNow());
             Persist();
             _logger.LogInformation("[Plc] 更新 {Topic}", plc.Settings.Topic);
@@ -185,6 +210,7 @@ public sealed class PlcManager : IBrokerUsage
         {
             if (Find(id) is not { } plc) return false;
             _plcs.Remove(plc);
+            _topics.Release(id);
             Persist();
             _logger.LogInformation("[Plc] 刪除 {Topic}", plc.Settings.Topic);
             return true;
@@ -272,13 +298,30 @@ public sealed class PlcManager : IBrokerUsage
         return null;
     }
 
+    /// <summary>登記要發送的 Topic，已被其他模組使用時回傳錯誤訊息</summary>
+    private string? ClaimTopics(Guid id, PlcSettings settings)
+    {
+        if (_topics.TryClaim(id, Kind, settings.BrokerId, TopicsOf(settings)) is not { } conflict) return null;
+        return $"Topic「{conflict.Topic}」在「{_brokers.NameOf(settings.BrokerId)}」已被其他{conflict.Kind}使用";
+    }
+
+    /// <summary>還原存檔的設備時登記 Topic，重複時只提醒，不影響既有設備</summary>
+    private void RestoreTopics(Guid id, PlcSettings settings)
+    {
+        if (_topics.Restore(id, Kind, settings.BrokerId, TopicsOf(settings)) is { } conflict)
+            _logger.LogWarning("[Plc] Topic {Topic} 與其他{Kind}重複，請修改其中一個", conflict.Topic, conflict.Kind);
+    }
+
+    private static IEnumerable<string> TopicsOf(PlcSettings settings) => [settings.Topic];
+
     private string NextDefaultName(PlcSettings settings)
     {
         for (var i = 1; ; i++)
         {
             var name = $"plc-{i:D2}";
             var topic = (settings with { Name = name }).Normalized().Topic;
-            if (_plcs.All(p => p.Settings.BrokerId != settings.BrokerId || p.Settings.Topic != topic)) return name;
+            if (_plcs.All(p => p.Settings.BrokerId != settings.BrokerId || p.Settings.Topic != topic) &&
+                !_topics.IsTaken(settings.BrokerId, [topic])) return name;
         }
     }
 
