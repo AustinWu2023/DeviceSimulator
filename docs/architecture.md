@@ -15,8 +15,9 @@
 | 元件 | 位置 | 職責 |
 |---|---|---|
 | `Device` | `ItriCncSimulator/Simulation/Device.cs` | 設備實體（充血模型）：生產狀態機、PartCount 累加、警報、發送排程、產生要發送的資料、名稱 / 前綴 / 間隔的驗證 |
-| `DeviceManager` | `ItriCncSimulator/Simulation/DeviceManager.cs` | 協調者：執行緒安全（lock）、存檔、提供快照給 UI / API，以及跨設備的規則（同一個 MQTT 連線內 Topic 不可重複） |
+| `DeviceManager` | `ItriCncSimulator/Simulation/DeviceManager.cs` | 協調者，繼承 `SourceManager`：提供快照給 UI / API、生產與警報操作，每台設備各自存檔 |
 | `PublishWorker` | `MqttBrokerManagement/PublishWorker.cs` | 背景發送的共用流程（Template Method）：每 200ms 取出到期的資料，透過 MqttBrokerManager 發送，再回報結果、定期存檔 |
+| `SourceManager` | `MqttBrokerManagement/SourceManager.cs` | 各模組 Manager 的共用流程（Template Method）：執行緒安全（lock）、新增 / 編輯 / 刪除、Topic 不可重複、自動命名、取出到期的資料與定期存檔。設備實體與設定實作 `ISource`、`ISourceSettings` |
 | `ItriPublishWorker` | `ItriCncSimulator/ItriPublishWorker.cs` | 繼承 `PublishWorker`，發送 ITRI 設備的資料 |
 | `IMachineSignals` | `ItriCncSimulator/Simulation/MachineSignals.cs` | 產生加工模式、Cycle Time、連線狀態與程式名稱（Strategy），目前的實作是隨機值 |
 | `AlarmType` | `ItriCncSimulator/Models/AlarmType.cs` | 可觸發的警報種類與等級，並轉成下游解析的警報格式 |
@@ -28,13 +29,13 @@
 | REST API | `SimulatorWeb/Endpoints/` | FastEndpoints + Swagger，與 Web UI 共用同一個 DeviceManager / EnergyMeterManager / PlcManager，結果即時同步 |
 | `EnergyMeter` | `EnergyMeterSimulator/Simulation/EnergyMeter.cs` | 電流環實體（充血模型）：用電狀態、累計用電量、最近 5 分鐘的讀值、發送排程與設定驗證 |
 | `MachineLoad` | `EnergyMeterSimulator/Simulation/MachineLoad.cs` | 機台用電模型：依電流環 Id、設定、狀態與時間算出電壓、電流、功率因數 |
-| `EnergyMeterManager` | `EnergyMeterSimulator/Simulation/EnergyMeterManager.cs` | 協調者：執行緒安全（lock）、存檔、同一個 MQTT 連線內電流環 Topic 不可重複 |
+| `EnergyMeterManager` | `EnergyMeterSimulator/Simulation/EnergyMeterManager.cs` | 協調者，繼承 `SourceManager`：用電狀態與連線操作 |
 | `EnergyMeterPublishWorker` | `EnergyMeterSimulator/EnergyMeterPublishWorker.cs` | 繼承 `PublishWorker`，發送電流環的讀值 |
 | `Plc` | `PlcSimulator/Simulation/Plc.cs` | PLC 實體（充血模型）：RUN / STOP、點位目前的值、發送排程與設定驗證 |
 | `PlcTagRules` | `PlcSimulator/Simulation/PlcTagRules.cs` | 單一點位的規則：型別與變化方式的驗證、起始值、下一個值 |
 | `CncMachine` | `PlcSimulator/Simulation/CncMachine.cs` | CNC 類別（FANUC、Mazak、SINUMERIK、三菱 M80 / M800）共用的加工循環：由加工狀態與循環時間推算主軸、進給、座標、件數與狀態訊號 |
 | `CncProfile` | `PlcSimulator/Simulation/CncProfile.cs` | 各 CNC 廠牌的差異：狀態文字、可觸發的警報、程式名稱、範例點位 |
-| `PlcManager` | `PlcSimulator/Simulation/PlcManager.cs` | 協調者：執行緒安全（lock）、存檔、同一個 MQTT 連線內 PLC Topic 不可重複 |
+| `PlcManager` | `PlcSimulator/Simulation/PlcManager.cs` | 協調者，繼承 `SourceManager`：RUN / STOP、加工狀態、各類別的範例點位 |
 | `PlcPublishWorker` | `PlcSimulator/PlcPublishWorker.cs` | 繼承 `PublishWorker`，發送 PLC 的點位 |
 | `BrokerUsage` | `MqttBrokerManagement/BrokerUsage.cs` | 加總各模組使用某個 MQTT 連線的設備數（各模組實作 `IBrokerUsage`），用來判斷連線能不能刪除 |
 | `TopicRegistry` | `MqttBrokerManagement/TopicRegistry.cs` | 記錄各模組實際發送的 Topic，避免不同模組在同一個 MQTT 連線發送到相同 Topic。存檔中既有的重複只記錄警告，照常運作 |

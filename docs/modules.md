@@ -50,8 +50,8 @@
 | `ScaleSimulator.csproj` | 類別庫，只參考 `MqttBrokerManagement` | `EnergyMeterSimulator.csproj` |
 | `Models/` | MQTT 訊息格式、存檔格式 | `FinderPayload.cs`、`EnergyMeterDefinition.cs` |
 | `Options/` | 預設發送間隔、存檔路徑 | `EnergyMeterOptions.cs` |
-| `Simulation/Scale.cs` | 設備實體：狀態、讀值、發送排程、設定驗證 | `EnergyMeter.cs` |
-| `Simulation/ScaleManager.cs` | 協調者：加鎖、存檔、Topic 不可重複；**必須實作 `IBrokerUsage`** | `EnergyMeterManager.cs` |
+| `Simulation/Scale.cs` | 設備實體：狀態、讀值、發送排程、設定驗證；實作 `ISource`，設定實作 `ISourceSettings` | `EnergyMeter.cs` |
+| `Simulation/ScaleManager.cs` | 協調者：繼承共用的 `SourceManager`（加鎖、增刪改、Topic 不可重複、定期存檔），只需提供驗證、快照、存檔方式與自己的操作 | `EnergyMeterManager.cs` |
 | `Persistence/` | JSON 存檔 | `JsonFileEnergyMeterStore.cs` |
 | `ScalePublishWorker.cs` | 背景發送：繼承共用的 `PublishWorker`，只需提供資料來源 | `EnergyMeterPublishWorker.cs` |
 | `ServiceCollectionExtensions.cs` | `AddScaleSimulator()` | 同名檔案 |
@@ -61,7 +61,7 @@
 - 頁面繼承 `LivePageBase`，就會每秒自動更新。
 - 存檔要使用新的檔名，並放在 `data/` 底下，重建容器後才會保留。
 - 沒有註冊 `IBrokerUsage` 時，使用中的 MQTT 連線會被誤刪。
-- Manager 要在還原、新增、編輯、刪除時更新共用的 `TopicRegistry`，否則無法發現與其他模組重複的 Topic。
+- Manager 的建構式要用 `Restore` 還原存檔的設備，才會登記 Topic；一次發送多個 Topic 時要覆寫 `TopicsOf`，否則無法發現與其他模組重複的 Topic。
 
 ### 2. 加入方案
 

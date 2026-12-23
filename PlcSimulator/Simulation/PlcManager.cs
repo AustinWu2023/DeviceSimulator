@@ -33,14 +33,11 @@ public sealed record PlcPublishJob(Guid SourceId, Guid BrokerId, string Topic, P
 }
 
 /// <summary>
-/// 管理所有 PLC（協調者）：負責執行緒安全、存檔，以及同一個 MQTT 連線內 Topic 不可重複的規則。
+/// 管理所有 PLC（協調者），共用流程見 <see cref="SourceManager{TSource,TSettings,TData,TJob,TSnapshot}"/>。
 /// 單一 PLC 的點位與排程由 <see cref="Plc"/> 自己負責。
 /// </summary>
-public sealed class PlcManager : IBrokerUsage
+public sealed class PlcManager : SourceManager<Plc, PlcSettings, PlcPayload, PlcPublishJob, PlcSnapshot>
 {
-    // 點位的值只存在記憶體中，定期寫回檔案，避免異常關閉時遺失太多
-    private static readonly TimeSpan CheckpointInterval = TimeSpan.FromSeconds(30);
-
     /// <summary>新增 PLC 時的範例點位，涵蓋各種變化方式</summary>
     public static IReadOnlyList<PlcTag> DefaultTags { get; } =
     [
@@ -98,36 +95,22 @@ public sealed class PlcManager : IBrokerUsage
         _ => CncProfile.Of(category)?.Tags ?? DefaultTags
     };
 
-    /// <summary>設備種類，用於 Topic 重複的錯誤訊息</summary>
-    private const string Kind = " PLC ";
-
-    private readonly object _gate = new();
-    private readonly List<Plc> _plcs = [];
     private readonly IPlcStore _store;
-    private readonly MqttBrokerManager _brokers;
-    private readonly TopicRegistry _topics;
-    private readonly TimeProvider _time;
     private readonly ILogger<PlcManager> _logger;
-    private DateTimeOffset _lastCheckpoint;
 
-    public PlcManager(IPlcStore store, MqttBrokerManager brokers, TopicRegistry topics, TimeProvider time, ILogger<PlcManager> logger)
+    public PlcManager(IPlcStore store, MqttBrokerManager brokers, TopicRegistry topics, TimeProvider time,
+        ILogger<PlcManager> logger) : base(brokers, topics, time, logger)
     {
         _store = store;
-        _brokers = brokers;
-        _topics = topics;
-        _time = time;
         _logger = logger;
 
-        var now = _time.GetUtcNow();
-        _lastCheckpoint = now;
+        var now = time.GetUtcNow();
         var skipped = false;
         foreach (var def in _store.Load())
         {
             try
             {
-                var plc = Plc.Restore(def, now);
-                _plcs.Add(plc);
-                RestoreTopics(plc.Id, plc.Settings);
+                Restore(Plc.Restore(def, now));
             }
             catch (PlcValidationException ex)
             {
@@ -138,6 +121,10 @@ public sealed class PlcManager : IBrokerUsage
         }
         if (skipped) BackupStore();
     }
+
+    protected override string Kind => " PLC ";
+    protected override string LogTag => "Plc";
+    protected override string DefaultNamePrefix => "plc-";
 
     /// <summary>略過的 PLC 不在記憶體中，下次存檔就會從檔案消失，所以先保留原檔</summary>
     private void BackupStore()
@@ -155,73 +142,16 @@ public sealed class PlcManager : IBrokerUsage
     /// <summary>由 MQTT 連線的預設前綴推算 PLC 的前綴：在後面加上 /plc（例：factory/line1 → factory/line1/plc）</summary>
     public static string DefaultPrefix(string? brokerPrefix) => TopicPath.Join(brokerPrefix, "plc");
 
-    public IReadOnlyList<PlcSnapshot> GetAll()
-    {
-        lock (_gate) return _plcs.Select(ToSnapshot).ToList();
-    }
-
-    public PlcSnapshot? Get(Guid id)
-    {
-        lock (_gate) return Find(id) is { } p ? ToSnapshot(p) : null;
-    }
-
-    public int CountByBroker(Guid brokerId)
-    {
-        lock (_gate) return _plcs.Count(p => p.Settings.BrokerId == brokerId);
-    }
-
     /// <summary>新增 PLC，名稱留空時自動命名為 plc-xx</summary>
-    public PlcResult Add(PlcSettings settings)
-    {
-        lock (_gate)
-        {
-            if (string.IsNullOrWhiteSpace(settings.Name)) settings = settings with { Name = NextDefaultName(settings) };
-            if (FindRuleViolation(settings, exceptId: null) is { } error) return PlcResult.Fail(error);
+    public PlcResult Add(PlcSettings settings) => ToResult(AddSource(settings, Plc.Create));
 
-            var plc = Plc.Create(settings, _time.GetUtcNow());
-            if (ClaimTopics(plc.Id, plc.Settings) is { } conflict) return PlcResult.Fail(conflict);
-            _plcs.Add(plc);
-            Persist();
-            _logger.LogInformation("[Plc] 新增 {Topic}", plc.Settings.Topic);
-            return new PlcResult(ToSnapshot(plc));
-        }
-    }
-
-    public PlcResult Update(Guid id, PlcSettings settings)
-    {
-        lock (_gate)
-        {
-            if (Find(id) is not { } plc) return PlcResult.Missing();
-            if (settings.Category != plc.Settings.Category) return PlcResult.Fail(Plc.CategoryChangedError);
-            if (FindRuleViolation(settings, exceptId: id) is { } error) return PlcResult.Fail(error);
-
-            if (ClaimTopics(id, settings.Normalized()) is { } conflict) return PlcResult.Fail(conflict);
-            plc.Reconfigure(settings, _time.GetUtcNow());
-            Persist();
-            _logger.LogInformation("[Plc] 更新 {Topic}", plc.Settings.Topic);
-            return new PlcResult(ToSnapshot(plc));
-        }
-    }
-
-    /// <summary>刪除 PLC，找不到時回傳 false</summary>
-    public bool Remove(Guid id)
-    {
-        lock (_gate)
-        {
-            if (Find(id) is not { } plc) return false;
-            _plcs.Remove(plc);
-            _topics.Release(id);
-            Persist();
-            _logger.LogInformation("[Plc] 刪除 {Topic}", plc.Settings.Topic);
-            return true;
-        }
-    }
+    public PlcResult Update(Guid id, PlcSettings settings) => ToResult(UpdateSource(id, settings));
 
     /// <summary>切換 RUN / STOP，找不到時回傳 null</summary>
-    public PlcSnapshot? SetRunning(Guid id, bool running) => ApplyAndSave(id, p => p.SetRunning(running));
+    public PlcSnapshot? SetRunning(Guid id, bool running) => ApplyAndSave(id, (p, _) => p.SetRunning(running));
 
     /// <summary>開啟或停止發送，找不到時回傳 null</summary>
-    public PlcSnapshot? SetPublishing(Guid id, bool enabled) => ApplyAndSave(id, p => p.SetPublishing(enabled));
+    public PlcSnapshot? SetPublishing(Guid id, bool enabled) => ApplyAndSave(id, (p, _) => p.SetPublishing(enabled));
 
     /// <summary>切換 CNC 的加工狀態，通用類別的 PLC 回傳錯誤</summary>
     public PlcResult SetCncState(Guid id, CncState state, string? alarmCode = null)
@@ -229,7 +159,7 @@ public sealed class PlcManager : IBrokerUsage
         if (!Enum.IsDefined(state)) return PlcResult.Fail("加工狀態不正確");
         try
         {
-            return ApplyAndSave(id, p => p.SetCncState(state, alarmCode)) is { } plc ? new PlcResult(plc) : PlcResult.Missing();
+            return ApplyAndSave(id, (p, _) => p.SetCncState(state, alarmCode)) is { } plc ? new PlcResult(plc) : PlcResult.Missing();
         }
         catch (PlcValidationException ex)
         {
@@ -237,110 +167,21 @@ public sealed class PlcManager : IBrokerUsage
         }
     }
 
-    /// <summary>更新到了間隔的點位，並取出這次要發送的資料</summary>
-    public IReadOnlyList<PlcPublishJob> TakeDueMessages(DateTimeOffset now)
-    {
-        lock (_gate)
-        {
-            var jobs = new List<PlcPublishJob>();
-            foreach (var p in _plcs)
-                if (p.TakeDueMessage(now) is { } data)
-                    jobs.Add(new PlcPublishJob(p.Id, p.Settings.BrokerId, p.Settings.Topic, data));
-            return jobs;
-        }
-    }
+    protected override string? GetValidationError(PlcSettings settings) => Plc.GetValidationError(settings);
 
-    public void ReportPublished(Guid id, PlcPayload data, DateTimeOffset at, string? error)
-    {
-        lock (_gate) Find(id)?.RecordPublish(data, at, error);
-    }
+    protected override string? GetUpdateError(Plc current, PlcSettings settings) =>
+        settings.Category == current.Settings.Category ? null : Plc.CategoryChangedError;
 
-    /// <summary>定期把點位的值寫回檔案</summary>
-    public void CheckpointIfDue(DateTimeOffset now)
-    {
-        lock (_gate)
-        {
-            if (_plcs.Count == 0 || now - _lastCheckpoint < CheckpointInterval) return;
-            _lastCheckpoint = now;
-            Persist();
-        }
-    }
+    protected override PlcPublishJob ToJob(Plc p, PlcPayload data) => new(p.Id, p.Settings.BrokerId, p.Settings.Topic, data);
 
-    /// <summary>關閉時把目前狀態完整寫回檔案</summary>
-    public void SaveAll()
-    {
-        lock (_gate)
-            if (_plcs.Count > 0) Persist();
-    }
+    protected override string DescribeState(Plc p) =>
+        $"{(p.Running ? "RUN" : "STOP")}{(p.CncState is { } cnc ? $" {cnc}" : "")}{(p.PublishEnabled ? "" : "（停止發送）")}";
 
-    private PlcSnapshot? ApplyAndSave(Guid id, Func<Plc, bool> change)
-    {
-        lock (_gate)
-        {
-            if (Find(id) is not { } plc) return null;
-            if (change(plc))
-            {
-                Persist();
-                _logger.LogInformation("[Plc] {Topic} → {State}{CncState}{Publishing}", plc.Settings.Topic,
-                    plc.Running ? "RUN" : "STOP", plc.CncState is { } cnc ? $" {cnc}" : "", plc.PublishEnabled ? "" : "（停止發送）");
-            }
-            return ToSnapshot(plc);
-        }
-    }
+    protected override void SaveSources(DateTimeOffset now) => TrySave(() => _store.Save(Sources.Select(p => p.ToDefinition())));
 
-    private string? FindRuleViolation(PlcSettings settings, Guid? exceptId)
-    {
-        if (Plc.GetValidationError(settings) is { } error) return error;
-        if (!_brokers.IsAvailable(settings.BrokerId)) return "找不到指定的 MQTT 連線";
-        var topic = settings.Normalized().Topic;
-        if (_plcs.Any(p => p.Id != exceptId && p.Settings.BrokerId == settings.BrokerId && p.Settings.Topic == topic))
-            return $"Topic「{topic}」在「{_brokers.NameOf(settings.BrokerId)}」已被其他 PLC 使用";
-        return null;
-    }
+    private static PlcResult ToResult(SourceResult<PlcSnapshot> r) => r.NotFound ? PlcResult.Missing() : new(r.Snapshot, r.Error);
 
-    /// <summary>登記要發送的 Topic，已被其他模組使用時回傳錯誤訊息</summary>
-    private string? ClaimTopics(Guid id, PlcSettings settings)
-    {
-        if (_topics.TryClaim(id, Kind, settings.BrokerId, TopicsOf(settings)) is not { } conflict) return null;
-        return $"Topic「{conflict.Topic}」在「{_brokers.NameOf(settings.BrokerId)}」已被其他{conflict.Kind}使用";
-    }
-
-    /// <summary>還原存檔的設備時登記 Topic，重複時只提醒，不影響既有設備</summary>
-    private void RestoreTopics(Guid id, PlcSettings settings)
-    {
-        if (_topics.Restore(id, Kind, settings.BrokerId, TopicsOf(settings)) is { } conflict)
-            _logger.LogWarning("[Plc] Topic {Topic} 與其他{Kind}重複，請修改其中一個", conflict.Topic, conflict.Kind);
-    }
-
-    private static IEnumerable<string> TopicsOf(PlcSettings settings) => [settings.Topic];
-
-    private string NextDefaultName(PlcSettings settings)
-    {
-        for (var i = 1; ; i++)
-        {
-            var name = $"plc-{i:D2}";
-            var topic = (settings with { Name = name }).Normalized().Topic;
-            if (_plcs.All(p => p.Settings.BrokerId != settings.BrokerId || p.Settings.Topic != topic) &&
-                !_topics.IsTaken(settings.BrokerId, [topic])) return name;
-        }
-    }
-
-    private Plc? Find(Guid id) => _plcs.FirstOrDefault(p => p.Id == id);
-
-    private void Persist()
-    {
-        try
-        {
-            _store.Save(_plcs.Select(p => p.ToDefinition()));
-        }
-        catch (Exception ex)
-        {
-            // 存檔失敗不影響模擬，PLC 仍保留在記憶體中
-            _logger.LogError(ex, "[Plc] 存檔失敗");
-        }
-    }
-
-    private PlcSnapshot ToSnapshot(Plc p) => new(
-        p.Id, p.Settings, _brokers.NameOf(p.Settings.BrokerId), p.Running, p.CncState, p.ActiveAlarm, p.PublishEnabled,
+    protected override PlcSnapshot ToSnapshot(Plc p, DateTimeOffset now) => new(
+        p.Id, p.Settings, BrokerNameOf(p), p.Running, p.CncState, p.ActiveAlarm, p.PublishEnabled,
         p.CurrentValues, p.LastData, p.LastPublishedAt, p.LastError);
 }
