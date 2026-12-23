@@ -7,13 +7,16 @@ public abstract record PublishJob(Guid SourceId, Guid BrokerId, string Topic)
 {
     /// <summary>實際要發送的 MQTT 訊息</summary>
     public abstract IEnumerable<(string Topic, object Payload)> GetMessages();
+
+    /// <summary>這次發送要記錄的設備數據，預設不記錄</summary>
+    public virtual IEnumerable<TelemetryRow> GetTelemetry() => [];
 }
 
 /// <summary>
 /// 背景發送的共用流程（Template Method）：定時取出到期的資料、發送、回報結果、定期存檔，關閉時完整存檔。
 /// 各模組只需實作抽象方法，提供自己的資料來源。
 /// </summary>
-public abstract class PublishWorker<TJob>(MqttBrokerManager brokers, TimeProvider time, ILogger logger)
+public abstract class PublishWorker<TJob>(MqttBrokerManager brokers, ITelemetrySink telemetry, TimeProvider time, ILogger logger)
     : BackgroundService where TJob : PublishJob
 {
     // 排程精度：每 200ms 檢查一次哪些設備到了發送時間
@@ -49,7 +52,7 @@ public abstract class PublishWorker<TJob>(MqttBrokerManager brokers, TimeProvide
             {
                 var now = time.GetUtcNow();
                 var jobs = TakeDueMessages(now);
-                if (jobs.Count > 0) await Task.WhenAll(jobs.Select(job => PublishAsync(job, stoppingToken)));
+                if (jobs.Count > 0) await Task.WhenAll(jobs.Select(job => PublishAsync(job, now, stoppingToken)));
                 CheckpointIfDue(now);
             }
         }
@@ -64,7 +67,7 @@ public abstract class PublishWorker<TJob>(MqttBrokerManager brokers, TimeProvide
         }
     }
 
-    private async Task PublishAsync(TJob job, CancellationToken ct)
+    private async Task PublishAsync(TJob job, DateTimeOffset createdAt, CancellationToken ct)
     {
         string? error = null;
         if (!brokers.IsConnected(job.BrokerId))
@@ -91,5 +94,6 @@ public abstract class PublishWorker<TJob>(MqttBrokerManager brokers, TimeProvide
             }
         }
         ReportPublished(job, time.GetUtcNow(), error);
+        foreach (var row in job.GetTelemetry()) telemetry.Record(new(createdAt, job.SourceId, error is null, row));
     }
 }

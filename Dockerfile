@@ -9,6 +9,7 @@ COPY ./EnergyMeterSimulator/EnergyMeterSimulator.csproj ./EnergyMeterSimulator/
 COPY ./PlcSimulator/PlcSimulator.csproj ./PlcSimulator/
 COPY ./MqttBrokerManagement/MqttBrokerManagement.csproj ./MqttBrokerManagement/
 COPY ./DeviceSimulator.Persistence/DeviceSimulator.Persistence.csproj ./DeviceSimulator.Persistence/
+COPY ./DeviceSimulator.Telemetry/DeviceSimulator.Telemetry.csproj ./DeviceSimulator.Telemetry/
 COPY ./DeviceSimulator.ServiceDefaults/DeviceSimulator.ServiceDefaults.csproj ./DeviceSimulator.ServiceDefaults/
 # 如果有 NuGet.Config 或 Directory.Packages.props 也建議一起 COPY
 # COPY ./NuGet.Config ./

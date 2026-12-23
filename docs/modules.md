@@ -59,6 +59,7 @@
 - 發送間隔與 Topic 的規則用共用的 `PublishInterval`、`TopicPath`，不要重寫。
 - 頁面繼承 `LivePageBase`，就會每秒自動更新。
 - 沒有註冊 `IBrokerUsage` 時，使用中的 MQTT 連線會被誤刪。
+- 要記錄每次發送的數值時，在發送工作（例：`EnergyMeterPublishJob`）覆寫 `GetTelemetry`，在 `TelemetryTables` 加上資料表名稱，並在 `TelemetryMetric` 列出可以畫圖的欄位；設備數據頁的清單也要加上新設備。欄位的型別決定後不能再改。
 - 設備有「一次生產」的概念時，參考 `DeviceManager` 覆寫 `ProductionOf` 並建立 `ProductionRecorder`，就會自動留下生產紀錄；同時在 `ProductionSourceType` 加上新的種類。
 - Manager 的建構式要用 `Restore` 還原存檔的設備，才會登記 Topic；一次發送多個 Topic 時要覆寫 `TopicsOf`，否則無法發現與其他模組重複的 Topic。
 
@@ -211,7 +212,7 @@ docker build -t mockcncserver:dev .
 | [README.md](../README.md) | 簡介與功能列表 |
 | [architecture.md](architecture.md) | 架構圖、元件表、模擬流程 |
 | [database-design.md](database-design.md) | ER 圖、資料表說明、範例設備 |
-| [production-history-design.md](production-history-design.md) | 生產紀錄的規則（有生產概念的設備才需要） |
+| [production-history-design.md](production-history-design.md) | 生產紀錄的規則、設備數據的欄位 |
 | [api.md](api.md) | REST API 與 MQTT 訊息格式 |
 | [operations.md](operations.md) | 設定、日常操作、故障處理 |
 | [development.md](development.md) | 測試範圍、專案結構 |

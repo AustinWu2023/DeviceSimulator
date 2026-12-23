@@ -92,3 +92,61 @@ window.mockcnc = {
 
     setInterval(show, 1000); // 曲線每秒往左移，提示跟著更新
 })();
+
+// 設備數據趨勢圖的讀值提示：滑鼠移動，或取得焦點後用左右鍵，對齊最近的一點
+(function () {
+    let chart = null;
+    let index = -1;
+
+    const read = el => (el.dataset.points || "").split(";").filter(Boolean).map(p => p.split(",").map(Number));
+    const nearest = (points, time) =>
+        points.reduce((best, p, i) => Math.abs(p[0] - time) < Math.abs(points[best][0] - time) ? i : best, 0);
+
+    function hide() {
+        if (chart) chart.classList.remove("hover");
+        chart = null;
+        index = -1;
+    }
+
+    function show(el, points, i) {
+        if (chart !== el) hide();
+        chart = el;
+        index = i;
+        const [time, average, min, max] = points[i];
+        const from = Number(el.dataset.from), to = Number(el.dataset.to);
+        const number = v => v.toLocaleString("zh-TW", { maximumFractionDigits: 3 });
+        const range = min === max ? "" : `（${number(min)}～${number(max)}）`;
+        const at = new Date(time).toLocaleString("zh-TW", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+
+        const tip = el.querySelector(".chart-tip");
+        tip.textContent = `${number(average)} ${el.dataset.unit}${range} · ${at}`;
+        el.classList.add("hover");
+        const width = el.querySelector(".chart-plot").clientWidth;
+        const x = width * Math.min(1, Math.max(0, (time - from) / (to - from)));
+        el.querySelector(".chart-cross").style.left = `${x}px`;
+        tip.style.left = `${Math.max(0, Math.min(width - tip.offsetWidth, x - tip.offsetWidth / 2))}px`;
+    }
+
+    document.addEventListener("pointermove", e => {
+        const el = e.target instanceof Element ? e.target.closest(".trend-chart") : null;
+        if (!el) { if (chart && chart !== document.activeElement) hide(); return; }
+        const points = read(el);
+        if (points.length === 0) return;
+        const box = el.querySelector(".chart-plot").getBoundingClientRect();
+        const from = Number(el.dataset.from), to = Number(el.dataset.to);
+        show(el, points, nearest(points, from + (to - from) * (e.clientX - box.left) / box.width));
+    });
+    document.addEventListener("keydown", e => {
+        const el = document.activeElement;
+        if (!el || !el.classList.contains("trend-chart")) return;
+        if (e.key === "Escape") { hide(); return; }
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        const points = read(el);
+        if (points.length === 0) return;
+        const next = chart === el ? index + (e.key === "ArrowLeft" ? -1 : 1) : points.length - 1;
+        show(el, points, Math.max(0, Math.min(points.length - 1, next)));
+    });
+    document.addEventListener("focusout", hide);
+    window.addEventListener("resize", hide); // 位置是用原本的寬度算的
+})();

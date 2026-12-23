@@ -31,5 +31,6 @@
 | 電流環 | `/power-analyzers` | 新增、編輯、刪除電流環，切換運轉 / 待機 / 停機與發送開關 |
 | CNC | `/cncs` | 新增、編輯、刪除 FANUC、Mazak、SINUMERIK、三菱 M80 / M800，切換加工狀態、觸發警報、RUN / STOP 與發送開關 |
 | PLC | `/plcs` | 新增、編輯、刪除 PLC 與點位，查看點位目前的值，切換 RUN / STOP 與發送開關；類別為通用、SIMATIC S7、三菱 MELSEC 或歐姆龍 SYSMAC |
-| 生產紀錄 | `/production-runs` | 查詢 ITRI 設備與 CNC 每次生產的時間、產量、暫停與警報，可依設備、狀態與日期篩選，點「經過」查看每個事件 |
+| 生產紀錄 | `/production-runs` | 查詢 ITRI 設備與 CNC 每次生產的時間、產量、暫停與警報，可依設備、狀態與日期篩選，點「經過」查看每個事件與趨勢圖 |
+| 設備數據 | `/telemetry` | 選擇設備、數值與時間範圍查看趨勢圖，一次最多 72 小時；需要設定 InfluxDB |
 | API 文件 | `/swagger` | REST API 的 Swagger 文件 |

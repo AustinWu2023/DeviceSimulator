@@ -5,8 +5,9 @@ namespace ItriCncSimulator;
 
 /// <summary>背景發送 ITRI 設備的模擬資料，流程見 <see cref="PublishWorker{TJob}"/></summary>
 public sealed class ItriPublishWorker(
-    ILogger<ItriPublishWorker> logger, MqttBrokerManager brokers, DeviceManager devices, TimeProvider time)
-    : PublishWorker<ItriPublishJob>(brokers, time, logger)
+    ILogger<ItriPublishWorker> logger, MqttBrokerManager brokers, DeviceManager devices,
+    ITelemetrySink telemetry, TimeProvider time)
+    : PublishWorker<ItriPublishJob>(brokers, telemetry, time, logger)
 {
     protected override string ModuleName => "ITRI 設備";
 

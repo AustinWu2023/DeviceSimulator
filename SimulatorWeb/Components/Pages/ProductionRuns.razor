@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject IProductionRunQuery Runs
 @inject ILogger<ProductionRuns> Logger
+@inject TimeProvider Clock
 
 <PageTitle>生產紀錄 - DeviceSimulator</PageTitle>
 
@@ -112,6 +113,8 @@
                                         </tr>
                                     }
                                 </table>
+                                <TelemetryChart SourceId="_detail.SourceId" From="_detail.StartedAt" To="_detail.EndedAt ?? _loadedAt"
+                                                Alarms="_alarms" Pauses="_pauses" />
                             </td>
                         </tr>
                     }
@@ -142,6 +145,9 @@
     private IReadOnlyList<ProductionSource> _sources = [];
     private ProductionRunPage? _page;
     private ProductionRunDefinition? _detail;
+    private IReadOnlyList<DateTimeOffset> _alarms = [];
+    private IReadOnlyList<(DateTimeOffset, DateTimeOffset)> _pauses = [];
+    private DateTimeOffset _loadedAt; // 還沒結束的生產，趨勢圖畫到這個時間
     private string? _error;
     private int _loadVersion;
 
@@ -196,7 +202,7 @@
             var detail = _detail is { } d ? await Runs.GetAsync(d.Id, _closed.Token) : null;
             if (version != _loadVersion) return;
             (_sources, _page, _error) = (sources, page, null);
-            if (_detail?.Id == detail?.Id) _detail = detail;
+            if (_detail is not null && _detail.Id == detail?.Id) ShowDetail(detail);
         }
         catch (OperationCanceledException) when (_closed.IsCancellationRequested)
         {
@@ -232,13 +238,24 @@
         }
         try
         {
-            _detail = await Runs.GetAsync(id, _closed.Token);
+            ShowDetail(await Runs.GetAsync(id, _closed.Token));
         }
         catch (Exception ex) when (!_closed.IsCancellationRequested)
         {
             Logger.LogWarning(ex, "[ProductionRun] 讀取生產紀錄 {Id} 失敗", id);
             _error = "無法讀取生產經過，請稍後再試";
         }
+    }
+
+    private void ShowDetail(ProductionRunDefinition? run)
+    {
+        (_detail, _loadedAt) = (run, Clock.GetUtcNow());
+        if (run is null) return;
+        _alarms = [.. run.Events.Where(e => e.Type == ProductionEventType.AlarmRaised).Select(e => e.OccurredAt)];
+        // 每次暫停到下一次繼續或結束
+        _pauses = [.. run.Events.Where(e => e.Type == ProductionEventType.Paused).Select(p => (p.OccurredAt,
+            run.Events.FirstOrDefault(e =>
+                e.Sequence > p.Sequence && e.Type is (ProductionEventType.Resumed or ProductionEventType.Finished))?.OccurredAt ?? _loadedAt))];
     }
 
     private static DateTimeOffset? StartOf(DateOnly? date) =>

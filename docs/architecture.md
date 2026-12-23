@@ -8,7 +8,7 @@
 
 本機開發可以用 Aspire（`DeviceSimulator.AppHost`）啟動網站，並視需要一併啟動 PostgreSQL 與 MQTT Broker，做法見 [development.md](development.md#使用-aspire-執行建議)。它只負責啟動，不影響上圖的架構，部署時也不會用到。
 
-存檔由 `DeviceSimulator.Persistence` 統一處理，資料表說明見 [database-design.md](database-design.md)。圖的更新方式見 [development.md](development.md#更新架構圖)。
+存檔由 `DeviceSimulator.Persistence` 統一處理，資料表說明見 [database-design.md](database-design.md)。每次發送的數值可以另外存進 InfluxDB 3（選用，不在上圖），設計見 [production-history-design.md](production-history-design.md#第二階段設備數據)。圖的更新方式見 [development.md](development.md#更新架構圖)。
 
 > 電流環在程式內部稱為 `EnergyMeter`（電表），避免和英文的 current loop（4–20mA 訊號迴路）混淆。頁面、戰情看板頁籤與 API 的網址為 `power-analyzers`，舊的 `current-loops` 網址仍可使用；API 欄位與設定名稱沿用既有的 `CurrentLoop`，不影響既有的呼叫端。
 
@@ -26,7 +26,8 @@
 | `MqttBrokerManager` | `MqttBrokerManagement/MqttBrokerManager.cs` | 協調者：執行緒安全（lock）、存檔、名稱不可重複；每個連線一個 client，背景連線、斷線自動重連（指數退避，最長 30 秒） |
 | `TopicMessageBuilder` | `ItriCncSimulator/Infrastructure/MqttMessageBuilder/` | 把一筆 ITRI 資料拆成 11 個 Topic 訊息 |
 | Persistence | `DeviceSimulator.Persistence/` | 資料庫存檔（EF Core + PostgreSQL），實作各 Manager 使用的 `IDefinitionStore`；啟動時更新資料表、匯入舊的 JSON 存檔、建立範例設備 |
-| Web UI | `SimulatorWeb/Components/` | 戰情看板、MQTT Broker、ITRI、電流環、CNC、PLC 六個頁面，每秒重新整理 |
+| Telemetry | `DeviceSimulator.Telemetry/` | 設備數據（選用）：`PublishWorker` 每次發送後把數值放進佇列，背景寫入 InfluxDB 3，並提供趨勢查詢。沒有設定時不記錄 |
+| Web UI | `SimulatorWeb/Components/` | 戰情看板、MQTT Broker、ITRI、電流環、CNC、PLC 每秒重新整理；生產紀錄每 10 秒，設備數據手動重新整理 |
 | REST API | `SimulatorWeb/Endpoints/` | FastEndpoints + Swagger，與 Web UI 共用同一個 DeviceManager / EnergyMeterManager / PlcManager，結果即時同步 |
 | `EnergyMeter` | `EnergyMeterSimulator/Simulation/EnergyMeter.cs` | 電流環實體（充血模型）：用電狀態、累計用電量、最近 5 分鐘的讀值、發送排程與設定驗證 |
 | `MachineLoad` | `EnergyMeterSimulator/Simulation/MachineLoad.cs` | 機台用電模型：依電流環 Id、設定、狀態與時間算出電壓、電流、功率因數 |

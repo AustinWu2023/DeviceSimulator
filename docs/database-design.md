@@ -47,7 +47,7 @@ EF Core 的程式在 `DeviceSimulator.Persistence/`。
 
 | 資料 | 原因 |
 |---|---|
-| 每次發送的數值、電流曲線 | 量大且持續增加，規劃放 InfluxDB 3，見 [production-history-design.md](production-history-design.md#第二階段設備數據) |
+| 每次發送的數值、電流曲線 | 量大且持續增加，放 InfluxDB 3（選用），見 [production-history-design.md](production-history-design.md#第二階段設備數據) |
 | 可觸發的警報清單、各廠牌範例點位 | 屬於程式規則，跟著版本走 |
 | MQTT 連線狀態、最近一次發送結果 | 只有執行中才有意義 |
 

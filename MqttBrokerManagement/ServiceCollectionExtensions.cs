@@ -13,6 +13,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<MqttBrokerManager>();
         services.AddSingleton<BrokerUsage>();
         services.AddSingleton<TopicRegistry>();
+        services.AddSingleton<ITelemetrySink, NullTelemetrySink>(); // 有設定儲存位置時由後面的註冊取代
         return services;
     }
 }

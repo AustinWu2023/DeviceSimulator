@@ -32,11 +32,18 @@ dotnet user-secrets set "ConnectionStrings:DeviceSimulator" \
 dotnet user-secrets set "AppHost:MqttHost" "localhost" --project DeviceSimulator.AppHost
 ```
 
+要記錄設備數據時，再設定 InfluxDB 3（選用，沒有設定時不會自動啟動容器）：
+
+```bash
+dotnet user-secrets set "Telemetry:Influx:Url" "http://localhost:8181" --project DeviceSimulator.AppHost
+dotnet user-secrets set "Telemetry:Influx:Token" "<token>" --project DeviceSimulator.AppHost
+```
+
 - port 不是 1883 時，再設定 `AppHost:MqttPort`。只支援免帳密的 Broker；其他 Broker 請在網頁上新增連線。
 - AppHost 與 SimulatorWeb 共用同一份 user secrets，連線字串在任一個專案設定都有效。
 - 要改回專用的容器，用 `dotnet user-secrets remove "<名稱>" --project DeviceSimulator.AppHost` 移除設定。
 - 修改或移除設定後，重新啟動 AppHost 就會生效。
-- 儀表板會列出 `postgres` 與 `mqtt` 並定期檢查連線，連不上時顯示不正常（Unhealthy）。AppHost 不會啟動或停止它們，也看不到它們的日誌。
+- 儀表板會列出 `postgres`、`mqtt`，以及有設定時的 `influxdb`，並定期檢查連線，連不上時顯示不正常（Unhealthy）。AppHost 不會啟動或停止它們，也看不到它們的日誌。
 - 啟動時連不上資料庫，網站會停在等待中（Waiting），資料庫恢復後自動啟動。
 
 ### 注意事項
@@ -106,8 +113,8 @@ docker run --rm -v "$PWD":/repo:ro -v /var/run/docker.sock:/var/run/docker.sock 
 dotnet test DeviceSimulator.sln
 ```
 
-- 測試專案：`tests/ItriCncSimulator.Tests`、`tests/EnergyMeterSimulator.Tests`、`tests/PlcSimulator.Tests`、`tests/MqttBrokerManagement.Tests`、`tests/DeviceSimulator.Persistence.Tests`、`tests/SimulatorWeb.Tests`（xUnit），共用的測試工具在 `tests/Shared` 與 `tests/Shared.Database`。
-- **需要 Docker**：後兩個專案用 Testcontainers 啟動用完即丟的 PostgreSQL，每個測試使用獨立的資料庫，結束後自動移除。第一次會下載 `postgres:17-alpine`。
+- 測試專案：`tests/ItriCncSimulator.Tests`、`tests/EnergyMeterSimulator.Tests`、`tests/PlcSimulator.Tests`、`tests/MqttBrokerManagement.Tests`、`tests/DeviceSimulator.Persistence.Tests`、`tests/DeviceSimulator.Telemetry.Tests`、`tests/SimulatorWeb.Tests`（xUnit），共用的測試工具在 `tests/Shared` 與 `tests/Shared.Database`。
+- **需要 Docker**：後三個專案用 Testcontainers 啟動用完即丟的 PostgreSQL 或 InfluxDB 3，結束後自動移除，不會用到共用的服務。第一次會下載 `postgres:17-alpine` 與 `influxdb:3.12.4-core`。
 - 測試不會連到任何 MQTT Broker：`SimulatorWeb.Tests` 會啟動真正的網站，但移除背景發送。
 - 業務規則集中在實體（充血模型）：ITRI 設備為 `ItriCncSimulator/Simulation/Device.cs`，電流環為 `EnergyMeterSimulator/Simulation/EnergyMeter.cs`，PLC 為 `PlcSimulator/Simulation/Plc.cs`、`PlcTagRules.cs` 與 `CncMachine.cs`。測試直接建立實體並傳入時間，不需要 MQTT、檔案或等待真實時間。
 - ITRI 設備的涵蓋範圍：
@@ -122,6 +129,7 @@ dotnet test DeviceSimulator.sln
   - 編輯設定與發送結果記錄
 - 各個 Manager 的涵蓋範圍：自動命名、Topic 不可重複、存檔時機、存檔失敗仍可運作並自動補存、重啟還原、使用中的 MQTT 連線不能刪除、同時新增。
 - 生產紀錄的涵蓋範圍：時間與產量的計算、暫停原因、警報次數、重啟後繼續、刪除設備後保留、資料庫中斷後補存且不重複、篩選與分頁。
+- 設備數據的涵蓋範圍：每個欄位寫入後都查得到、點位名稱含特殊字元、合併後保留最大與最小值、InfluxDB 中斷後補寫、佇列滿了丟棄最舊的、關閉前寫完。
 - 資料庫的涵蓋範圍：每個欄位存進去再讀出來都相同、只異動有改變的點位、警報紀錄全部保留、密碼加密、唯一與刪除限制、JSON 匯入、範例設備、連不上資料庫時停止啟動、Migration 與程式一致。
 - 網站的涵蓋範圍：
   - `ApiContractTests` 固定 API 網址與回應欄位；失敗代表既有的呼叫端會壞掉，確定要變更時再一起修改測試與 [api.md](api.md)
@@ -174,6 +182,7 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 │  ├─ Migrations/               # 由 dotnet ef 產生
 │  ├─ Stores/                   # 存檔介面的實作
 │  └─ Seeding/                  # 啟動時更新資料表、匯入 JSON、範例設備
+├─ DeviceSimulator.Telemetry/   # 類別庫：設備數據寫入與查詢 InfluxDB 3（選用）
 ├─ DeviceSimulator.ServiceDefaults/  # OpenTelemetry 與健康檢查的共用設定
 ├─ ItriCncSimulator/            # 類別庫：工研院 CNC 模擬
 │  ├─ ServiceCollectionExtensions.cs  # AddItriCncSimulator()

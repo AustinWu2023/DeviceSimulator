@@ -34,6 +34,8 @@ public class ApiContractTests : ApiTest
             "GET /api/production-runs",
             "GET /api/production-runs/{id}",
             "GET /api/status",
+            "GET /api/telemetry/{sourceId}",
+            "GET /api/telemetry/{sourceId}/metrics",
             "POST /api/devices",
             "POST /api/devices/{id}/alarm",
             "POST /api/devices/{id}/clear-alarm",

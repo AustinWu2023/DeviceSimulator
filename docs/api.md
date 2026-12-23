@@ -234,6 +234,22 @@ Mazak 緊急停止時會自動發生 3 號警報 EMERGENCY STOP，SINUMERIK 為 
 
 清單回應為 `items`、`total`、`page`、`pageSize`。每筆的 `partCount` 是這次的產量，`activeSeconds` 與 `pausedSeconds` 是加工與暫停的秒數；網站關閉的期間不計入兩者。
 
+### 設備數據
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| GET | `/api/telemetry/{sourceId}/metrics` | 列出設備在這段時間內有記錄的數值（`key`、`label`、`unit`） |
+| GET | `/api/telemetry/{sourceId}` | 查詢一個數值的趨勢，用 `metric` 指定 `key` |
+
+只能查詢，需要設定 InfluxDB（見 [operations.md](operations.md#設定)）；沒有設定或連不上時回 503。
+
+| 參數 | 說明 |
+|---|---|
+| `metric` | 例：ITRI 的 `part_count`、電流環的 `current_ma`；PLC 與 CNC 的點位為 `tag:點位名稱` |
+| `from`、`to` | 時間範圍，包含 `from`、不包含 `to`，最多 72 小時。不帶則為最近一小時 |
+
+資料太多時依時間合併，最多約 500 點。`bucketSeconds` 是每一點合併的秒數，`points` 的每一點有 `time`、`average`、`min`、`max`；沒有資料的時段不會有點。布林值以 0、1 表示，文字點位不能查詢趨勢。
+
 ### MQTT 連線
 
 > 舊網址 `/api/brokers/...` 仍可呼叫，與 `/api/mqtt-brokers/...` 是同一組 API（伺服器內部改寫，不轉址），新的呼叫端請使用 `/api/mqtt-brokers`。回應欄位名稱不變。
