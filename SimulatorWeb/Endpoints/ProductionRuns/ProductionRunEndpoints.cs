@@ -1,16 +1,17 @@
 using FastEndpoints;
 using MqttBrokerManagement;
+using SimulatorWeb.Accounts;
 
 namespace SimulatorWeb.Endpoints.ProductionRuns;
 
-/// <summary>生產紀錄 API 共用：路由 /api/production-runs、Swagger 標籤、不需登入。只能查詢</summary>
+/// <summary>生產紀錄 API 共用：路由 /api/production-runs、Swagger 標籤、需要「歷史」權限。只能查詢</summary>
 public sealed class ProductionRunsGroup : Group
 {
     public ProductionRunsGroup()
     {
         Configure("production-runs", ep =>
         {
-            ep.AllowAnonymous();
+            ep.Policies(Policies.ViewHistory);
             ep.Description(d => d.WithTags("ProductionRuns"));
         });
     }

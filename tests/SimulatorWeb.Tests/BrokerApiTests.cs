@@ -24,7 +24,7 @@ public class BrokerApiTests : ApiTest
     {
         await AddBroker();
 
-        Assert.Contains("MQTT 2 個斷線", System.Net.WebUtility.HtmlDecode(await Http.GetStringAsync(url)));
+        Assert.Contains("2 個斷線", System.Net.WebUtility.HtmlDecode(await Http.GetStringAsync(url)));
     }
 
     [Fact]

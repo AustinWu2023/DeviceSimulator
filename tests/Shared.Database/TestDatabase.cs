@@ -73,6 +73,8 @@ internal static class TestDatabase
         {
             await using var services = PersistenceServices.Build(config, directory);
             await services.InitializeDatabaseAsync();
+            // 預設帳號由每個測試自己啟動時建立，才能測試不同的設定
+            Execute(ConnectionTo(server, Template), "TRUNCATE users, seed_histories");
         }
         finally
         {

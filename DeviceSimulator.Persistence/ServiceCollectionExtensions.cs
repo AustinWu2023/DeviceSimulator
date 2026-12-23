@@ -1,3 +1,5 @@
+using DeviceSimulator.Persistence.Accounts;
+using DeviceSimulator.Persistence.Entities;
 using DeviceSimulator.Persistence.Seeding;
 using DeviceSimulator.Persistence.Stores;
 using EnergyMeterSimulator.Models;
@@ -5,6 +7,7 @@ using ItriCncSimulator.Models;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.Repositories;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -42,14 +45,22 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IProductionRunStore>(sp => sp.GetRequiredService<ProductionRunStore>());
         services.AddSingleton<IProductionRunQuery>(sp => sp.GetRequiredService<ProductionRunStore>());
 
+        services.Configure<AccountOptions>(config.GetSection("Auth"));
+        services.AddSingleton<IPasswordHasher<UserEntity>, PasswordHasher<UserEntity>>();
+        services.AddSingleton<UserManager>();
+        services.AddSingleton<AccountSeeder>();
+
         services.AddSingleton<JsonImporter>();
         services.AddSingleton<DatabaseInitializer>();
         return services;
     }
 
-    /// <summary>準備資料庫，必須在網站啟動前完成，各 Manager 才能載入設備</summary>
-    public static Task InitializeDatabaseAsync(this IServiceProvider services, CancellationToken ct = default) =>
-        services.GetRequiredService<DatabaseInitializer>().InitializeAsync(ct);
+    /// <summary>準備資料庫，必須在網站啟動前完成，各 Manager 才能載入設備與帳號</summary>
+    public static async Task InitializeDatabaseAsync(this IServiceProvider services, CancellationToken ct = default)
+    {
+        await services.GetRequiredService<DatabaseInitializer>().InitializeAsync(ct);
+        await services.GetRequiredService<UserManager>().LoadAsync(ct);
+    }
 
     private static string ConnectionString(IConfiguration config)
     {

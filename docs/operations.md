@@ -30,8 +30,8 @@ ls Makefile Dockerfile docker-compose.yml
 
   | Volume | 內容 | 遺失時 |
   |---|---|---|
-  | `mockcnc-postgres` | PostgreSQL：設備、電流環、CNC、PLC 與自行新增的 MQTT 連線 | 全部清空，重新建立範例設備 |
-  | `mockcnc-data`（掛在 `/app/data`） | 加密 MQTT 密碼的金鑰、改用資料庫之前的 JSON 存檔 | 要重新輸入 MQTT 密碼 |
+  | `mockcnc-postgres` | PostgreSQL：設備、電流環、CNC、PLC、自行新增的 MQTT 連線與帳號 | 全部清空，重新建立範例設備與預設帳號（密碼回到 `1234`） |
+  | `mockcnc-data`（掛在 `/app/data`） | 加密 MQTT 密碼的金鑰、改用資料庫之前的 JSON 存檔 | 要重新輸入 MQTT 密碼，所有人要重新登入 |
 
 - PostgreSQL 沒有對外開放連接埠。查詢資料：`docker exec -it mockcnc-dev-postgres-1 psql -U device_simulator`。
 - 備份與還原見 [deploy.md](deploy.md#步驟-3檢查是否已有舊版本)。
@@ -62,18 +62,34 @@ flowchart LR
 | `CurrentLoop:IntervalMs` | `CURRENTLOOP__INTERVALMS` | `3000` | 新增電流環時預設的發送間隔（毫秒） |
 | `Plc:IntervalMs` | `PLC__INTERVALMS` | `1000` | 新增 PLC、CNC 時預設的發送間隔（毫秒） |
 | `ConnectionStrings:DeviceSimulator` | `ConnectionStrings__DeviceSimulator` | | PostgreSQL 連線字串，必填。部署時由 `docker-compose.yml` 設定 |
+| `Auth:Seed:AdminPassword`、`Auth:Seed:EngineerPassword` | `AUTH__SEED__ADMINPASSWORD`、`AUTH__SEED__ENGINEERPASSWORD` | `1234` | 預設帳號的初始密碼，只在第一次建立時使用，首次登入必須修改 |
+| `Auth:ResetAdminPassword` | `AUTH__RESETADMINPASSWORD` | 空的 | 忘記管理員密碼時使用，見[帳號與登入](#帳號與登入) |
 | `Database:SeedDemoData` | `DATABASE__SEEDDEMODATA` | `true` | 資料庫是空的時建立範例設備（預設不發送） |
 | `Database:StartupTimeoutSeconds` | `DATABASE__STARTUPTIMEOUTSECONDS` | `30` | 啟動時等待資料庫的秒數，超過就停止啟動 |
 | `Telemetry:Influx:Url` | `TELEMETRY__INFLUX__URL` | 空的 | InfluxDB 3 的位址，例：`http://localhost:8181`。空的代表不記錄設備數據 |
 | `Telemetry:Influx:Token` | `TELEMETRY__INFLUX__TOKEN` | 空的 | InfluxDB 的 token，不要寫進版控的檔案 |
 | `Telemetry:Influx:Database` | `TELEMETRY__INFLUX__DATABASE` | `device_simulator` | 不存在時自動建立，保留 30 天 |
-| `Storage:KeysDirectory` | `STORAGE__KEYSDIRECTORY` | `data/keys` | 加密 MQTT 密碼的金鑰（相對於 `/app`） |
+| `Storage:KeysDirectory` | `STORAGE__KEYSDIRECTORY` | `data/keys` | 加密 MQTT 密碼與登入 Cookie 的金鑰（相對於 `/app`） |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | 同左 | | OpenTelemetry 的接收位址。有設定時才會送出日誌、指標與追蹤（包含資料庫查詢的 SQL，不含參數的值）；用 Aspire 啟動時會自動帶入，部署時預設不啟用 |
 
 - 設定檔中的 MQTT 是**預設連線**，畫面與 API 都無法修改或刪除，要改請改設定後重啟。
 - 其他 MQTT 連線在「MQTT 連線」頁或 `/api/mqtt-brokers` 新增，存在資料庫，密碼會加密。
 - 資料庫密碼預設為 `device_simulator`，只有同一個 compose 的容器連得到。要更換請在**第一次啟動前**設定環境變數 `POSTGRES_PASSWORD`；資料庫建立後再改這個變數不會更新密碼，網站會連不上。
 - 舊版的 JSON 存檔位置（`Storage:BrokersFile`、`DevicesDirectory`、`DevicesFile`、`CurrentLoopsFile`、`PlcsFile`）仍可設定，只在第一次啟動匯入時使用。
+
+## 帳號與登入
+
+- **第一次使用**：用 `admin` 登入，初始密碼 `1234`，依畫面修改後才能使用其他頁面。`engineer`（設備工程師）也一樣。請在部署後立刻修改。
+- **新增帳號**：管理員到「帳號管理」頁新增，系統會產生密碼並**只顯示一次**，請交給對方。對方首次登入必須修改。
+- **有人忘記密碼**：在「帳號管理」按「重設密碼」，把新密碼交給對方。
+- **連續輸錯 5 次會鎖定 15 分鐘**，管理員可以按「解除鎖定」。
+- **離職或不再使用**：停用或刪除帳號，已開啟的畫面最慢 1 分鐘後失效。
+- **忘記管理員密碼**：
+  1. 在 `SimulatorWeb/envs/dev.env` 暫時加上一行 `AUTH__RESETADMINPASSWORD=<暫時的密碼>`，重新執行部署的啟動步驟。
+  2. 用 `admin` 與暫時的密碼登入，並修改密碼。`admin` 被停用、鎖定或刪除時也會恢復。
+  3. 刪除那一行，再重新執行一次啟動步驟，否則每次啟動都會重設。這個檔案在版本控制中，請勿 commit。
+
+各角色能使用的功能見 [authentication-design.md](authentication-design.md#角色權限)。
 
 ## 日常操作
 
@@ -86,7 +102,7 @@ flowchart LR
 - **電流環**：在電流環頁新增後以待機狀態開始發送，再切換運轉 / 待機 / 停機。要取代或接續下游已有資料的電表時，「起始累計用電量」填它最後的讀值，否則下游會算出異常的用電。
 - **PLC**：在 PLC 頁新增，類別可選通用，或會檢查位址格式的 SIMATIC S7、三菱 MELSEC、歐姆龍 SYSMAC，表單已帶入範例點位，可自行增減。每個發送間隔點位變化一次；要模擬特定的訊號（例如警報），編輯該點位的固定值即可，儲存後立即發送。按 STOP 時數值停住但仍持續發送。
 - **CNC**：在 CNC 頁新增時選擇 FANUC、Mazak、SINUMERIK 或三菱 M80 / M800，會帶入主軸、進給、座標與狀態訊號等範例點位並開始加工。在列表的狀態欄切換加工中、進給保持、警報、緊急停止或待機，相關點位會一起改變並立即發送；警報可從選單挑選種類，發生時狀態欄與戰情看板會顯示代號與訊息，改選「加工中」或「待機」即解除。舊版建立的 FANUC 沒有 `AlarmType`（警報類別）點位，需要時請自行新增，變化方式選「連動」。
-- **大螢幕展示**：戰情看板以頁籤分開 ITRI CNC、CNC、PLC 與電流環，網址分別為 `/?tab=itri`（只開 `/` 也是 ITRI CNC）、`/?tab=cncs`、`/?tab=plcs` 與 `/?tab=power-analyzers`（舊網址 `/?tab=current-loops` 仍可使用），不同螢幕可各開一頁。右上角「全螢幕」，「色調」可切換淺色（預設）、深海藍、石板灰、純黑，選擇會記在該瀏覽器。
+- **大螢幕展示**：不用登入。戰情看板以頁籤分開 ITRI CNC、CNC、PLC 與電流環，網址分別為 `/?tab=itri`（只開 `/` 也是 ITRI CNC）、`/?tab=cncs`、`/?tab=plcs` 與 `/?tab=power-analyzers`（舊網址 `/?tab=current-loops` 仍可使用），不同螢幕可各開一頁。右上角「全螢幕」，「色調」可切換淺色（預設）、深海藍、石板灰、純黑，選擇會記在該瀏覽器。
 
 ## 故障處理
 
@@ -96,6 +112,9 @@ flowchart LR
 | MQTT 連線錯誤為 NotAuthorized / BadUserNameOrPassword | 帳號或密碼錯誤，編輯連線修正後會立即重新連線 |
 | MQTT 連線錯誤為無法解析主機 / 連線逾時 | Host 打錯，或 Container 無法連到 Broker（檢查 DNS、防火牆、Broker 是否啟動） |
 | 待機中的設備仍在發送 | 正常行為：待機代表機台開機但沒在生產，會以 `operatingstatus = 0` 持續回報。要完全不發送請關閉「發送」開關 |
+| 登入顯示「帳號或密碼不正確」，但密碼沒有錯 | 帳號可能已停用，請管理員到「帳號管理」頁確認 |
+| 登入顯示「嘗試次數過多，請稍後再試」 | 連續輸錯 5 次，等 15 分鐘，或請管理員解除鎖定 |
+| 程式呼叫 API 收到 401 或 403 | 401 是沒有登入或登入已過期，做法見 [api.md](api.md)；403 是角色沒有權限，或還沒修改初始密碼 |
 | 按「開始」沒有反應（按鈕是灰的） | 設備已停止發送，請先開啟「發送」開關 |
 | 「⚠ 警報」按鈕是灰的 | 設備已停止發送，請先開啟「發送」開關 |
 | 戰情看板的電流曲線是空白或只有一小段 | 讀值只保留在記憶體，服務剛重啟或剛新增時會重新累積，約 5 分鐘後畫滿；停止發送或發送失敗的期間會留空 |

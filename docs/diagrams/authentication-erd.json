@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "登入與角色權限 ER Model",
+    "locale": "zh-TW",
+    "output": "authentication-erd.html",
+    "quality_profile": "standard"
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 110,
+    "gapY": 60
+  },
+  "entities": [
+    {
+      "id": "users",
+      "label": "users",
+      "sublabel": "帳號",
+      "tag": "新增",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "username",
+          "type": "varchar(50)",
+          "key": "uk"
+        },
+        {
+          "name": "display_name",
+          "type": "varchar(50)"
+        },
+        {
+          "name": "password_hash",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "role",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "is_enabled",
+          "type": "boolean"
+        },
+        {
+          "name": "must_change_password",
+          "type": "boolean"
+        },
+        {
+          "name": "failed_login_count",
+          "type": "integer"
+        },
+        {
+          "name": "locked_until",
+          "type": "timestamptz ?"
+        },
+        {
+          "name": "last_login_at",
+          "type": "timestamptz ?"
+        },
+        {
+          "name": "security_stamp",
+          "type": "uuid"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz"
+        }
+      ]
+    },
+    {
+      "id": "seed_histories",
+      "label": "seed_histories",
+      "sublabel": "多一筆 accounts-v1",
+      "tag": "現有，不修改",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "key",
+          "type": "varchar(100)",
+          "key": "pk"
+        },
+        {
+          "name": "applied_at",
+          "type": "timestamptz"
+        }
+      ]
+    }
+  ],
+  "relationships": []
+}

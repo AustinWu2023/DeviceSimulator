@@ -14,6 +14,8 @@ public class FirstStartTests
         {
             using var app = new TestApp(connectionString, directory, new ManualTime(DateTimeOffset.UtcNow)) { SeedDemoData = true };
             using var http = app.CreateClient();
+            using var login = await http.PostAsJsonAsync("/api/auth/login", new { username = "engineer", password = "1234" });
+            using var change = await http.PostAsJsonAsync("/api/auth/change-password", new { currentPassword = "1234", newPassword = "test-password" });
 
             foreach (var url in new[] { "/api/devices", "/api/power-analyzers", "/api/plcs" })
             {

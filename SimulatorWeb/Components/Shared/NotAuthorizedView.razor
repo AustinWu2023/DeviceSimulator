@@ -1,0 +1,21 @@
+@* 在畫面內換頁，或登入在畫面開啟期間失效時顯示。直接輸入網址由伺服器轉址，不會到這裡 *@
+@inject NavigationManager Navigation
+
+@if (User.Identity?.IsAuthenticated == true && !AccountPrincipal.MustChangePassword(User))
+{
+    <AccessDeniedMessage />
+}
+
+@code {
+    [Parameter, EditorRequired] public ClaimsPrincipal User { get; set; } = default!;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!firstRender) return;
+        var current = "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
+        if (User.Identity?.IsAuthenticated != true)
+            Navigation.NavigateTo(AccountAuthentication.LoginUrl(current), forceLoad: true);
+        else if (AccountPrincipal.MustChangePassword(User))
+            Navigation.NavigateTo(AccountAuthentication.ChangePasswordUrl(current), forceLoad: true);
+    }
+}

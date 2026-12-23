@@ -3,9 +3,46 @@
 ## REST API（FastEndpoints）
 
 - 與 Web UI 共用同一份資料，在畫面或 API 操作的結果會即時同步。
-- 不需登入。
+- 除了 `/api/auth/login`，都要先登入。沒有登入回 `401`，沒有權限回 `403`，不會轉址。各角色能用的 API 見[權限表](authentication-design.md#api)。
+- 登入使用 Cookie，用 curl 呼叫時：
+
+  ```bash
+  curl -c cookie.txt -H "Content-Type: application/json" \
+    -d '{"username":"engineer","password":"<密碼>"}' http://<host>:<port>/api/auth/login
+  curl -b cookie.txt http://<host>:<port>/api/devices
+  ```
+
+  閒置 8 小時後要重新登入。`cookie.txt` 等同已登入的身分，用完請刪除。下方的範例為了簡短，省略了 `-b cookie.txt`。
 - Swagger 文件：`http://<host>:<port>/swagger`（每個欄位都有說明，可直接在頁面上試打）。
 - 錯誤回應格式為 RFC 7807 Problem Details：驗證失敗回 400（`detail` 為錯誤訊息），找不到資源回 404。
+
+### 登入
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| POST | `/api/auth/login` | 登入，帶 `username`、`password`、`remember`（選填，`true` 保留 30 天）。失敗回 401，`detail` 為原因；連續錯 5 次鎖定 15 分鐘 |
+| POST | `/api/auth/logout` | 登出，回 204 |
+| GET | `/api/auth/me` | 目前登入的帳號：`username`、`displayName`、`role`、`mustChangePassword` |
+| POST | `/api/auth/change-password` | 修改自己的密碼，帶 `currentPassword`、`newPassword`（至少 8 個字元，不能和帳號或目前的密碼相同），回 204。其他裝置要重新登入 |
+
+`mustChangePassword` 為 `true` 時，要先修改密碼，在那之前其他 API 都回 403。
+
+### 帳號管理
+
+只有管理員可以使用。
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| GET | `/api/users` | 列出所有帳號 |
+| POST | `/api/users` | 新增帳號，帶 `username`、`displayName`、`role`（`Admin` 或 `Engineer`，預設 `Engineer`），回 201 |
+| PUT | `/api/users/{id}` | 修改 `displayName`、`role`，不帶的維持原值。改變角色後對方要重新登入 |
+| DELETE | `/api/users/{id}` | 刪除帳號，回 204 |
+| POST | `/api/users/{id}/reset-password` | 重設密碼 |
+| POST | `/api/users/{id}/enable`、`/disable` | 啟用、停用 |
+| POST | `/api/users/{id}/unlock` | 解除鎖定 |
+
+- 新增與重設密碼的回應是 `{ "user": …, "password": "…" }`，密碼由系統產生，**只回傳這一次**，對方登入後必須修改。
+- 不能停用或刪除自己，也不能停用、刪除或降級最後一個可用的管理員，都回 400。
 
 ### 服務狀態
 
@@ -15,7 +52,7 @@
 | GET | `/health` | 健康檢查，正常時回 200 與純文字 `Healthy` |
 | GET | `/alive` | 同上，只確認服務還在執行 |
 
-`/health` 與 `/alive` 只在 Development 環境開放（dev 部署也是），其他環境回 404，也不會列在 Swagger。兩者只代表網站有回應，**不包含 MQTT 是否連線**，要確認連線請用 `/api/status`。
+`/health` 與 `/alive` 只在 Development 環境開放（dev 部署也是），其他環境回 404，也不會列在 Swagger。兩者只代表網站有回應，**不包含 MQTT 是否連線**，要確認連線請用 `/api/status`（需要登入）。`/health` 與 `/alive` 不用登入。
 
 ### ITRI 設備
 

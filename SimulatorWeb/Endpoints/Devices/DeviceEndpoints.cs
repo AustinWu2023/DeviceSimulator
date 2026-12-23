@@ -4,17 +4,18 @@ using MqttBrokerManagement;
 using ItriCncSimulator.Models;
 using ItriCncSimulator.Options;
 using ItriCncSimulator.Simulation;
+using SimulatorWeb.Accounts;
 
 namespace SimulatorWeb.Endpoints.Devices;
 
-/// <summary>所有設備 API 共用：路由 /api/devices、Swagger 標籤、不需登入</summary>
+/// <summary>所有設備 API 共用：路由 /api/devices、Swagger 標籤、需要「管理設備」權限</summary>
 public sealed class DevicesGroup : Group
 {
     public DevicesGroup()
     {
         Configure("devices", ep =>
         {
-            ep.AllowAnonymous();
+            ep.Policies(Policies.ManageDevices);
             ep.Description(d => d.WithTags("Devices"));
         });
     }

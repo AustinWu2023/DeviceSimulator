@@ -1,0 +1,68 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting] // 即時更新的畫面不能設定 Cookie，所以用一般的表單
+@layout AccountLayout
+@inject UserManager Users
+@inject NavigationManager Navigation
+
+<PageTitle>登入 - DeviceSimulator</PageTitle>
+
+<h1>DeviceSimulator</h1>
+<p class="muted">登入後可以管理設備</p>
+
+<form method="post" class="modal-form" @formname="login" @onsubmit="Submit">
+    <AntiforgeryToken />
+    <label>
+        <span>帳號</span>
+        <input name="Form.Username" value="@Form!.Username" autocomplete="username" autocapitalize="none" required autofocus="@(_error is null)" />
+    </label>
+    <label>
+        <span>密碼</span>
+        <input type="password" name="Form.Password" autocomplete="current-password" required autofocus="@(_error is not null)" />
+    </label>
+    <label class="checkbox">
+        <input type="checkbox" name="Form.Remember" value="true" checked="@Form.Remember" />
+        <span>記住我（30 天）</span>
+    </label>
+    @if (_error is not null)
+    {
+        <p class="form-error" role="alert">@_error</p>
+    }
+    <button type="submit" class="primary">登入</button>
+</form>
+<p class="account-link"><a href="">← 回到戰情看板（不需登入）</a></p>
+
+@code {
+    private sealed class LoginForm
+    {
+        public string? Username { get; set; }
+        public string? Password { get; set; }
+        public bool Remember { get; set; }
+    }
+
+    [CascadingParameter] private HttpContext Context { get; set; } = default!;
+    [SupplyParameterFromForm] private LoginForm? Form { get; set; }
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+
+    private string? _error;
+
+    protected override void OnInitialized()
+    {
+        Form ??= new();
+        if (HttpMethods.IsGet(Context.Request.Method) && Context.User.Identity?.IsAuthenticated == true)
+            Navigation.NavigateTo(AccountAuthentication.LocalUrl(ReturnUrl));
+    }
+
+    private async Task Submit()
+    {
+        var result = await Users.LoginAsync(Form!.Username, Form.Password);
+        if (result.User is not { } user)
+        {
+            _error = result.Error;
+            return;
+        }
+        await Context.SignInAsync(user, Form.Remember);
+        var target = AccountAuthentication.LocalUrl(ReturnUrl);
+        Navigation.NavigateTo(user.MustChangePassword ? AccountAuthentication.ChangePasswordUrl(target) : target);
+    }
+}

@@ -1,4 +1,4 @@
-@* 上方選單：依「看現況 → 操作設備 → 查歷史 → 做設定」分組。寬度不足時收成選單按鈕，MQTT 狀態一直顯示。 *@
+@* 上方選單：依「看現況 → 操作設備 → 查歷史 → 做設定」分組。只列出有權限的項目。寬度不足時收成選單按鈕，MQTT 狀態一直顯示。 *@
 @inherits LivePageBase
 @implements IDisposable
 @inject MqttBrokerManager Brokers
@@ -11,6 +11,7 @@
         <div class="nav-group">
             <NavLink href="" Match="NavLinkMatch.All">戰情看板</NavLink>
         </div>
+        <AuthorizeView Policy="@Policies.ManageDevices">
         <div class="nav-group" role="group" aria-labelledby="nav-devices">
             <span class="nav-label" id="nav-devices">設備</span>
             <NavLink href="itri-devices">ITRI CNC</NavLink>
@@ -18,24 +19,45 @@
             <NavLink href="plcs">PLC</NavLink>
             <NavLink href="power-analyzers">電流環</NavLink>
         </div>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Policies.ViewHistory">
         <div class="nav-group" role="group" aria-labelledby="nav-history">
             <span class="nav-label" id="nav-history">歷史</span>
             <NavLink href="production-runs">生產紀錄</NavLink>
             <NavLink href="telemetry">數據趨勢</NavLink>
         </div>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Policies.ManageDevices">
         <div class="nav-group nav-menu-only">
+            <AuthorizeView Policy="@Policies.ManageUsers" Context="_"><NavLink href="users">帳號管理</NavLink></AuthorizeView>
             <a href="swagger" target="_blank">API 文件 ↗</a>
         </div>
+        </AuthorizeView>
     </div>
 
     <div class="nav-system">
+        <AuthorizeView Policy="@Policies.ManageUsers">
+            <NavLink href="users" class="nav-wide">帳號管理</NavLink>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Policies.ManageDevices">
         <NavLink href="mqtt-brokers" class="@(_disconnected > 0 ? "nav-mqtt critical" : "nav-mqtt")" title="管理 MQTT 連線">
             <span class="icon" aria-hidden="true">@(_disconnected > 0 ? "✕" : "●")</span>
-            @(_disconnected > 0 ? $"MQTT {_disconnected} 個斷線" : "MQTT 連線")
+            MQTT<span class="nav-mqtt-detail"> @(_disconnected > 0 ? $"{_disconnected} 個斷線" : "連線")</span>
         </NavLink>
-        <a href="swagger" target="_blank" class="nav-api">API 文件 ↗</a>
+        <a href="swagger" target="_blank" class="nav-wide">API 文件 ↗</a>
+        </AuthorizeView>
+        <AuthorizeView>
+            <Authorized>
+                <UserMenu User="context.User" />
+            </Authorized>
+            <NotAuthorized>
+                <a href="@LoginHref" class="nav-login">登入</a>
+            </NotAuthorized>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Policies.ManageDevices">
         <button type="button" class="nav-toggle" aria-label="選單" aria-controls="nav-menu"
                 aria-expanded="@(_open ? "true" : "false")" @onclick="() => _open = !_open">@(_open ? "✕" : "☰")</button>
+        </AuthorizeView>
     </div>
 </nav>
 @if (_open)
@@ -46,6 +68,9 @@
 @code {
     private int _disconnected;
     private bool _open;
+
+    /// <summary>登入後回到目前的頁面，例如看板的同一個頁籤</summary>
+    private string LoginHref => AccountAuthentication.LoginUrl("/" + Navigation.ToBaseRelativePath(Navigation.Uri)).TrimStart('/');
 
     protected override void Refresh() => _disconnected = Brokers.GetAll().Count(b => !b.IsConnected);
 

@@ -4,17 +4,18 @@ using MqttBrokerManagement;
 using PlcSimulator.Models;
 using PlcSimulator.Options;
 using PlcSimulator.Simulation;
+using SimulatorWeb.Accounts;
 
 namespace SimulatorWeb.Endpoints.Plcs;
 
-/// <summary>所有 PLC API 共用：路由 /api/plcs、Swagger 標籤、不需登入</summary>
+/// <summary>所有 PLC API 共用：路由 /api/plcs、Swagger 標籤、需要「管理設備」權限</summary>
 public sealed class PlcsGroup : Group
 {
     public PlcsGroup()
     {
         Configure("plcs", ep =>
         {
-            ep.AllowAnonymous();
+            ep.Policies(Policies.ManageDevices);
             ep.Description(d => d.WithTags("Plcs"));
         });
     }

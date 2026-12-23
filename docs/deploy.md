@@ -128,19 +128,24 @@ docker compose -p mockcnc-dev -f docker-compose.yml -f docker-compose.dev.yml up
 docker ps --filter name=mockcnc-dev
 ```
 
-**2. 服務有回應**（用瀏覽器開 <http://localhost:9200/api/status> 也可以）：
+**2. 服務有回應**（用瀏覽器開 <http://localhost:9200/health> 也可以）：
 
 ```text
-curl http://localhost:9200/api/status
+curl http://localhost:9200/health
 ```
 
-Windows PowerShell 請改用 `curl.exe`。預期回傳 JSON，且 `brokersConnected` 大於 0。若為 0，代表網站正常但連不到 MQTT Broker，原因在 `lastError`，見[故障處理](#故障處理)。
+Windows PowerShell 請改用 `curl.exe`。預期回傳 `Healthy`。
 
-**3. 資料庫已就緒**，應看到「已連線並更新資料表」；從 JSON 存檔更新時還有「已從 JSON 存檔匯入 … 筆」，且沒有「[Import] 略過」：
+**3. 資料庫與 MQTT 已就緒**，應看到「已連線並更新資料表」；從 JSON 存檔更新時還有「已從 JSON 存檔匯入 … 筆」，且沒有「[Import] 略過」：
 
 ```text
 docker logs mockcnc-dev
 ```
+
+同一份日誌中：
+
+- 應看到「[MQTT:…] 已連線」。只有「無法連線」時，代表網站正常但連不到 MQTT Broker，原因在括號內，見[故障處理](#故障處理)。
+- 第一次更新到有登入功能的版本時，應看到「[Auth] 已建立預設帳號：admin、engineer」。
 
 **4. 金鑰資料夾可以寫入**，擁有者必須是 `appuser`：
 
@@ -148,9 +153,13 @@ docker logs mockcnc-dev
 docker exec mockcnc-dev ls -ld /app/data /app/data/keys
 ```
 
-**5. 網頁可以開啟**：用瀏覽器開 <http://localhost:9200>，看到「戰情看板」。第一次部署會有 6 台名稱以 `Demo` / `demo` 開頭的範例設備，預設不發送。更新版本時，到 ITRI CNC、CNC、PLC 與電流環頁確認原本的設備、電流環、CNC 與 PLC 都還在。
+**5. 網頁可以開啟**：用瀏覽器開 <http://localhost:9200>，看到「戰情看板」。第一次部署會有 6 台名稱以 `Demo` / `demo` 開頭的範例設備，預設不發送。戰情看板不用登入。
 
-其他電腦請用 `http://<這台機器的 IP>:9200` 開啟；連不上時檢查防火牆是否允許該 port。此服務沒有登入機制，請只在內部網路使用。
+**6. 修改初始密碼**（第一次部署，或第一次更新到有登入功能的版本）：**請使用者立刻執行**。按右上角「登入」，分別用 `admin`、`engineer` 登入，初始密碼都是 `1234`，並依畫面修改。改完之前，連得到網站的人都能搶先登入。之後重新啟動容器時，日誌不再出現「仍在使用初始密碼」就代表都改好了。
+
+**7. 設備資料都在**（更新版本時）：登入後到 ITRI CNC、CNC、PLC 與電流環頁確認原本的設備、電流環、CNC 與 PLC 都還在。
+
+其他電腦請用 `http://<這台機器的 IP>:9200` 開啟；連不上時檢查防火牆是否允許該 port。網站使用 HTTP，密碼在網路上是明文，請只在內部網路使用。
 
 ## 步驟 7：回報結果
 
@@ -164,12 +173,13 @@ AI 請用以下格式回報，自己部署可略過：
 容器狀態：
 MQTT 連線：已連線 / 未連線（原因）
 資料庫：已就緒 / 失敗（原因）；匯入筆數（從 JSON 更新時）
+初始密碼：已修改 / 待使用者修改
 金鑰資料夾擁有者：
 備份位置：（第一次部署填「無」）
 需要使用者處理的事項：
 ```
 
-部署完成後，到 ITRI CNC 頁按「＋ 新增設備」，或開啟範例設備的「發送」即可使用，操作說明見 [operations.md](operations.md#日常操作)。多人共用同一個 Broker 時，請使用不同的設備名稱或 Topic 前綴，避免資料混在一起。
+部署完成後，登入並到 ITRI CNC 頁按「＋ 新增設備」，或開啟範例設備的「發送」即可使用，操作說明見 [operations.md](operations.md#日常操作)。多人共用同一個 Broker 時，請使用不同的設備名稱或 Topic 前綴，避免資料混在一起。
 
 ## 修改 MQTT 設定
 
@@ -229,7 +239,8 @@ docker logs --tail 100 mockcnc-dev
 | `container name "/mockcnc-dev" is already in use` | 有用其他方式建立的同名容器。先依步驟 3 備份，再用 `docker inspect mockcnc-dev --format "{{json .Mounts}}"` 確認資料存在哪個 volume，與使用者確認後再處理 |
 | 建立映像時無法下載 `mcr.microsoft.com` 或 NuGet 套件 | 檢查網路、Proxy 與 VPN，再重試步驟 4 |
 | 容器一直 `Restarting` | 查看日誌中的第一個錯誤。出現「無法使用資料庫」時，用 `docker logs mockcnc-dev-postgres-1` 查看資料庫的錯誤 |
-| `brokersConnected` 為 0 | 確認這台機器能連到 Broker，Broker 是否啟動、帳號密碼是否正確；恢復後會自動重連，不用重啟 |
+| 日誌只有 MQTT「無法連線」 | 確認這台機器能連到 Broker，Broker 是否啟動、帳號密碼是否正確；恢復後會自動重連，不用重啟 |
+| 忘記 `admin` 的密碼 | 見 [operations.md](operations.md#帳號與登入) |
 | `/app/data` 擁有者是 `root`，或日誌出現 `Permission denied` | 執行下方的權限修正指令 |
 
 **權限修正**（不會刪除資料）：

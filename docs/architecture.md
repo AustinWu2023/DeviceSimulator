@@ -27,6 +27,8 @@
 | `TopicMessageBuilder` | `ItriCncSimulator/Infrastructure/MqttMessageBuilder/` | 把一筆 ITRI 資料拆成 11 個 Topic 訊息 |
 | Persistence | `DeviceSimulator.Persistence/` | 資料庫存檔（EF Core + PostgreSQL），實作各 Manager 使用的 `IDefinitionStore`；啟動時更新資料表、匯入舊的 JSON 存檔、建立範例設備 |
 | Telemetry | `DeviceSimulator.Telemetry/` | 設備數據（選用）：`PublishWorker` 每次發送後把數值放進佇列，背景寫入 InfluxDB 3，並提供趨勢查詢。沒有設定時不記錄 |
+| `UserManager` | `DeviceSimulator.Persistence/Accounts/UserManager.cs` | 登入、鎖定、修改密碼與帳號管理。帳號的規則寫在 `UserEntity`（充血模型） |
+| 登入與權限 | `SimulatorWeb/Accounts/` | Cookie 登入的設定；`Policies.cs` 是權限規則，頁面、API 與選單共用。設計見 [authentication-design.md](authentication-design.md) |
 | Web UI | `SimulatorWeb/Components/` | 戰情看板、MQTT 連線、ITRI CNC、CNC、PLC、電流環與上方選單的連線狀態每秒重新整理；生產紀錄每 10 秒，數據趨勢手動重新整理 |
 | REST API | `SimulatorWeb/Endpoints/` | FastEndpoints + Swagger，與 Web UI 共用同一個 DeviceManager / EnergyMeterManager / PlcManager，結果即時同步 |
 | `EnergyMeter` | `EnergyMeterSimulator/Simulation/EnergyMeter.cs` | 電流環實體（充血模型）：用電狀態、累計用電量、最近 5 分鐘的讀值、發送排程與設定驗證 |
@@ -265,7 +267,8 @@ flowchart TD
 ## 限制
 
 - **只能單一實例執行**：設備狀態在記憶體中，同時跑多個實例會重複發送、互相覆蓋資料，改用資料庫也不會改變這一點。
-- **沒有登入與權限控管**：能連到網址的人都能新增、刪除設備與 MQTT 連線，請只在內部網路使用。
+- **使用 HTTP，只能在內部網路使用**：密碼與登入 Cookie 在網路上是明文。戰情看板不用登入，連得到網址的人都看得到設備名稱、狀態與產量。見[使用 HTTP 的風險](authentication-design.md#使用-http-的風險)。
+- **畫面開著時，停用帳號或改角色最慢 1 分鐘才失效**；API 與重新開啟的頁面立即失效。
 - **MQTT 密碼**：設定檔中的預設連線是明文；自行新增的連線在資料庫中已加密，但金鑰（`data/keys`）沒有另外加密，請限制檔案與 volume 的存取權限。從舊版匯入後保留的 `brokers.json.migrated-…` 仍是明文，確認匯入正確後請自行刪除。
 - **啟動時必須連得到資料庫**，等待 30 秒仍連不上就停止啟動；執行中斷線則不影響模擬與發送。
 - **異常關閉最多遺失約 30 秒的 PartCount、累計時間、累計用電量與 PLC 點位的變化**（正常關閉不會遺失）。

@@ -9,11 +9,11 @@
     <ResourcePreloader />
     <link rel="stylesheet" href="@Assets["app.css"]" />
     <ImportMap />
-    <HeadOutlet @rendermode="InteractiveServer" />
+    <HeadOutlet @rendermode="PageRenderMode" />
 </head>
 
 <body>
-    <Routes @rendermode="InteractiveServer" />
+    <Routes @rendermode="PageRenderMode" />
 
     <div id="blazor-error-ui">
         發生錯誤，請重新整理頁面。
@@ -25,3 +25,10 @@
 </body>
 
 </html>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = default!;
+
+    // 登入與修改密碼要設定 Cookie，使用一般的網頁；其他頁面都即時更新
+    private IComponentRenderMode? PageRenderMode => Context.AcceptsInteractiveRouting() ? InteractiveServer : null;
+}

@@ -1,12 +1,19 @@
 @using System.Text.Json
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.AspNetCore.Components.Routing
 @using Microsoft.AspNetCore.Components.Web
 @using Microsoft.JSInterop
 @using static Microsoft.AspNetCore.Components.Web.RenderMode
 @using Microsoft.Extensions.Options
 @using SimulatorWeb
+@using SimulatorWeb.Accounts
 @using SimulatorWeb.Components
+@using SimulatorWeb.Components.Layout
 @using SimulatorWeb.Components.Shared
+@using DeviceSimulator.Persistence.Accounts
 @using DeviceSimulator.Telemetry
 @using MqttBrokerManagement
 @using EnergyMeterSimulator.Models

@@ -1,10 +1,12 @@
 @page "/"
+@attribute [AllowAnonymous] // 訪客也能看，內容依 _canManage 減少
 @inherits LivePageBase
 @inject DeviceManager Devices
 @inject EnergyMeterManager Meters
 @inject PlcManager Plcs
 @inject MqttBrokerManager Brokers
 @inject IJSRuntime JS
+@inject IAuthorizationService Authorization
 
 <PageTitle>戰情看板 - DeviceSimulator</PageTitle>
 
@@ -16,7 +18,10 @@
         </div>
         <div class="dash-meta">
             <span class="dash-clock">@_now.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss")</span>
-            <MqttSummary Brokers="_brokers" Dark="true" />
+            @if (_canManage)
+            {
+                <MqttSummary Brokers="_brokers" Dark="true" />
+            }
             <div class="theme-menu">
                 <button class="chip" aria-haspopup="menu" aria-expanded="@_themeMenuOpen" title="切換看板色調"
                         @onclick="() => _themeMenuOpen = !_themeMenuOpen">
@@ -105,13 +110,13 @@
                     </button>
                 }
             </div>
-            <BrokerFilter Brokers="_brokers" @bind-Value="_brokerFilter" @bind-Value:after="Refresh" />
+            <BrokerFilter Brokers="_brokers" ShowHost="_canManage" @bind-Value="_brokerFilter" @bind-Value:after="Refresh" />
         </div>
 
         @if (_devices.Count == 0)
         {
             <div class="dash-empty">
-                尚未新增任何模擬設備，請先到 <NavLink href="itri-devices">ITRI CNC</NavLink> 頁新增。
+                尚未新增任何模擬設備@(_canManage ? "，請先到 " : "。")@if (_canManage) { <NavLink href="itri-devices">ITRI CNC</NavLink> <text> 頁新增。</text> }
             </div>
         }
         else
@@ -202,7 +207,7 @@
 
                         @if (d.LastError is not null)
                         {
-                            <div class="card-error"><span class="alert-icon">⚠</span> @d.LastError</div>
+                            <div class="card-error"><span class="alert-icon">⚠</span> @ErrorText(d.LastError)</div>
                         }
                     </article>
                 }
@@ -266,7 +271,7 @@
         @if (_brokers.Count > 1)
         {
             <div class="dash-filters">
-                <BrokerFilter Brokers="_brokers" @bind-Value="_brokerFilter" @bind-Value:after="Refresh" />
+                <BrokerFilter Brokers="_brokers" ShowHost="_canManage" @bind-Value="_brokerFilter" @bind-Value:after="Refresh" />
             </div>
         }
 
@@ -274,7 +279,8 @@
         {
             <div class="dash-empty">
                 @if (_brokerFilter.Length > 0) { <text>此 MQTT 連線沒有 @PlcKind。</text> }
-                else { <text>尚未新增任何 @PlcKind，請先到 <NavLink href="@(ShowCncs ? "cncs" : "plcs")">@PlcKind</NavLink> 頁新增。</text> }
+                else if (_canManage) { <text>尚未新增任何 @PlcKind，請先到 <NavLink href="@(ShowCncs ? "cncs" : "plcs")">@PlcKind</NavLink> 頁新增。</text> }
+                else { <text>尚未新增任何 @PlcKind。</text> }
             </div>
         }
         else
@@ -330,7 +336,7 @@
                         }
                         @if (plc.LastError is not null)
                         {
-                            <div class="card-error"><span class="alert-icon">⚠</span> @plc.LastError</div>
+                            <div class="card-error"><span class="alert-icon">⚠</span> @ErrorText(plc.LastError)</div>
                         }
                     </article>
                 }
@@ -373,7 +379,7 @@
         @if (_brokers.Count > 1)
         {
             <div class="dash-filters">
-                <BrokerFilter Brokers="_brokers" @bind-Value="_brokerFilter" @bind-Value:after="Refresh" />
+                <BrokerFilter Brokers="_brokers" ShowHost="_canManage" @bind-Value="_brokerFilter" @bind-Value:after="Refresh" />
             </div>
         }
 
@@ -381,7 +387,8 @@
         {
             <div class="dash-empty">
                 @if (_brokerFilter.Length > 0) { <text>此 MQTT 連線沒有電流環。</text> }
-                else { <text>尚未新增任何電流環，請先到 <NavLink href="power-analyzers">電流環</NavLink> 頁新增。</text> }
+                else if (_canManage) { <text>尚未新增任何電流環，請先到 <NavLink href="power-analyzers">電流環</NavLink> 頁新增。</text> }
+                else { <text>尚未新增任何電流環。</text> }
             </div>
         }
         else
@@ -427,7 +434,7 @@
 
                         @if (meter.LastError is not null)
                         {
-                            <div class="card-error"><span class="alert-icon">⚠</span> @meter.LastError</div>
+                            <div class="card-error"><span class="alert-icon">⚠</span> @ErrorText(meter.LastError)</div>
                         }
                     </article>
                 }
@@ -457,6 +464,11 @@
     private bool ShowPlcs => Tab == PlcsTab;
     private bool ShowItri => !ShowMeters && !ShowCncs && !ShowPlcs;
     private string PlcKind => ShowCncs ? "CNC" : "PLC";
+
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    /// <summary>可以管理設備的人才看得到其他頁面的連結、MQTT 位址與錯誤的詳細原因</summary>
+    private bool _canManage;
 
     private IReadOnlyList<DeviceSnapshot> _devices = [];
     private IReadOnlyList<EnergyMeterSnapshot> _meters = []; // 已依 MQTT 連線篩選
@@ -524,6 +536,12 @@
         _plcRunning = _plcList.Count(plc => plc.Running);
         _plcErrors = ErrorCount(_plcList);
     }
+
+    protected override async Task OnParametersSetAsync() =>
+        _canManage = (await Authorization.AuthorizeAsync((await AuthState).User, Policies.ManageDevices)).Succeeded;
+
+    /// <summary>錯誤訊息可能包含 Broker 位址，訪客只看到摘要</summary>
+    private string? ErrorText(string? error) => _canManage ? error : "發送異常";
 
     private bool Matches(DeviceSnapshot d) => DeviceStatusFilter.Matches(d, _filter) && MatchesBroker(d);
 
