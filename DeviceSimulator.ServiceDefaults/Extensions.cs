@@ -15,6 +15,9 @@ public static class Extensions
     private const string HealthPath = "/health";
     private const string AlivePath = "/alive";
 
+    /// <summary>Npgsql 內建的追蹤與計量名稱，不需要另外安裝套件</summary>
+    private const string PostgresTelemetry = "Npgsql";
+
     public static TBuilder AddServiceDefaults<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
         builder.Services.AddHealthChecks()
@@ -31,10 +34,11 @@ public static class Extensions
 
         builder.Services.AddOpenTelemetry()
             .WithMetrics(metrics => metrics
+                .AddMeter(PostgresTelemetry)
                 .AddAspNetCoreInstrumentation()
                 .AddRuntimeInstrumentation())
             .WithTracing(tracing => tracing
-                .AddSource(builder.Environment.ApplicationName)
+                .AddSource(builder.Environment.ApplicationName, PostgresTelemetry)
                 .AddAspNetCoreInstrumentation(options =>
                     // 健康檢查會定期呼叫，不列入追蹤
                     options.Filter = context =>

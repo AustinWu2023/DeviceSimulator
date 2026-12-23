@@ -1,4 +1,8 @@
+using System.Net.Sockets;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Npgsql;
 
 // 本機開發用：啟動 SimulatorWeb 並提供 Aspire 儀表板。部署仍使用 Docker Compose。
 // PostgreSQL 與 MQTT Broker 各自判斷：有設定就連到已有的服務，沒設定才啟動專用的容器。
@@ -15,7 +19,13 @@ var settings = new ConfigurationBuilder().AddUserSecrets<Program>().AddEnvironme
 var connectionString = settings.GetConnectionString("DeviceSimulator");
 if (!string.IsNullOrWhiteSpace(connectionString))
 {
-    web.WithEnvironment("ConnectionStrings__DeviceSimulator", connectionString);
+    // 只在儀表板顯示狀態，不會啟動或停止它。連不上時網站會等到恢復才啟動
+    var server = new NpgsqlConnectionStringBuilder(connectionString);
+    builder.Services.AddHealthChecks()
+        .AddNpgSql(connectionString, name: "postgres-connection", timeout: TimeSpan.FromSeconds(5));
+    var database = builder.AddExternalService("postgres", $"tcp://{server.Host}:{server.Port}/")
+        .WithHealthCheck("postgres-connection");
+    web.WithEnvironment("ConnectionStrings__DeviceSimulator", connectionString).WaitFor(database);
 }
 else
 {
@@ -31,8 +41,16 @@ else
 var mqttHost = settings["AppHost:MqttHost"];
 if (!string.IsNullOrWhiteSpace(mqttHost))
 {
-    web.WithEnvironment("MQTT__HOST", mqttHost)
-        .WithEnvironment("MQTT__PORT", settings.GetValue("AppHost:MqttPort", 1883).ToString());
+    var mqttPort = settings.GetValue("AppHost:MqttPort", 1883);
+    builder.Services.AddHealthChecks().AddAsyncCheck("mqtt-connection", async cancellationToken =>
+    {
+        using var client = new TcpClient();
+        await client.ConnectAsync(mqttHost, mqttPort, cancellationToken);
+        return HealthCheckResult.Healthy();
+    }, timeout: TimeSpan.FromSeconds(5));
+    // 不用等待：Broker 斷線時網站仍可使用，恢復後會自動重新連線
+    builder.AddExternalService("mqtt", $"tcp://{mqttHost}:{mqttPort}/").WithHealthCheck("mqtt-connection");
+    web.WithEnvironment("MQTT__HOST", mqttHost).WithEnvironment("MQTT__PORT", mqttPort.ToString());
 }
 else
 {
