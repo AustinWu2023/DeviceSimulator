@@ -43,13 +43,13 @@
       "id": "devfile",
       "type": "database",
       "label": "itri_devices",
-      "sublabel": "PostgreSQL",
+      "sublabel": "PostgreSQL＋生產紀錄",
       "pos": [
-        40,
+        20,
         310
       ],
       "size": [
-        150,
+        170,
         64
       ]
     },
@@ -113,13 +113,13 @@
       "id": "plcfile",
       "type": "database",
       "label": "plcs",
-      "sublabel": "PostgreSQL",
+      "sublabel": "PostgreSQL＋生產紀錄",
       "pos": [
         1240,
         310
       ],
       "size": [
-        150,
+        170,
         64
       ]
     },
@@ -204,6 +204,34 @@
       ],
       "size": [
         140,
+        64
+      ]
+    },
+    {
+      "id": "telemetry",
+      "type": "backend",
+      "label": "TelemetryWriter",
+      "sublabel": "佇列、背景寫入",
+      "pos": [
+        1245,
+        610
+      ],
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "influx",
+      "type": "database",
+      "label": "InfluxDB 3",
+      "sublabel": "設備數據（選用）",
+      "pos": [
+        1245,
+        760
+      ],
+      "size": [
+        160,
         64
       ]
     }
@@ -323,6 +351,22 @@
       "to": "broker",
       "label": "發送",
       "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "pworker-telemetry",
+      "from": "pworker",
+      "to": "telemetry",
+      "label": "數值（三種 Worker 皆同）",
+      "fromSide": "right",
+      "toSide": "top"
+    },
+    {
+      "id": "telemetry-influx",
+      "from": "telemetry",
+      "to": "influx",
+      "label": "寫入",
       "fromSide": "bottom",
       "toSide": "top"
     }

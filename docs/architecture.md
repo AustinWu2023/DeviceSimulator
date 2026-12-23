@@ -4,11 +4,11 @@
 
 一個 ASP.NET Core（.NET 10）行程同時提供 Web UI、REST API 與背景發送。啟動專案是 `SimulatorWeb`，各模擬模組是類別庫，彼此不相依，共用 `MqttBrokerManagement` 的 MQTT 連線（新增或移除模組見 [modules.md](modules.md)）：
 
-![整體架構：使用者透過 SimulatorWeb 管理 ITRI 設備、電流環、PLC 與 MQTT 連線；三個 Worker 向各自的 Manager 取出到期的資料，交給共用的 MqttBrokerManager 發送到 MQTT Broker；設備、電流環、PLC 與連線各自存在 PostgreSQL 的資料表](images/architecture.png)
+![整體架構：使用者透過 SimulatorWeb 管理 ITRI 設備、電流環、PLC 與 MQTT 連線；三個 Worker 向各自的 Manager 取出到期的資料，交給共用的 MqttBrokerManager 發送到 MQTT Broker；設備、電流環、PLC 與連線各自存在 PostgreSQL 的資料表，ITRI 設備與 CNC 另有生產紀錄；三個 Worker 也會把每次發送的數值交給 TelemetryWriter 寫入 InfluxDB 3（選用）](images/architecture.png)
 
 本機開發可以用 Aspire（`DeviceSimulator.AppHost`）啟動網站，並視需要一併啟動 PostgreSQL 與 MQTT Broker，做法見 [development.md](development.md#使用-aspire-執行建議)。它只負責啟動，不影響上圖的架構，部署時也不會用到。
 
-存檔由 `DeviceSimulator.Persistence` 統一處理，資料表說明見 [database-design.md](database-design.md)。每次發送的數值可以另外存進 InfluxDB 3（選用，不在上圖），設計見 [production-history-design.md](production-history-design.md#第二階段設備數據)。圖的更新方式見 [development.md](development.md#更新架構圖)。
+存檔由 `DeviceSimulator.Persistence` 統一處理，資料表說明見 [database-design.md](database-design.md)。每次發送的數值可以另外存進 InfluxDB 3（選用），設計見 [production-history-design.md](production-history-design.md#第二階段設備數據)。圖的更新方式見 [development.md](development.md#更新架構圖)。
 
 > 電流環在程式內部稱為 `EnergyMeter`（電表），避免和英文的 current loop（4–20mA 訊號迴路）混淆。頁面、戰情看板頁籤與 API 的網址為 `power-analyzers`，舊的 `current-loops` 網址仍可使用；API 欄位與設定名稱沿用既有的 `CurrentLoop`，不影響既有的呼叫端。
 
@@ -269,6 +269,8 @@ flowchart TD
 - **MQTT 密碼**：設定檔中的預設連線是明文；自行新增的連線在資料庫中已加密，但金鑰（`data/keys`）沒有另外加密，請限制檔案與 volume 的存取權限。從舊版匯入後保留的 `brokers.json.migrated-…` 仍是明文，確認匯入正確後請自行刪除。
 - **啟動時必須連得到資料庫**，等待 30 秒仍連不上就停止啟動；執行中斷線則不影響模擬與發送。
 - **異常關閉最多遺失約 30 秒的 PartCount、累計時間、累計用電量與 PLC 點位的變化**（正常關閉不會遺失）。
+- **設備數據只保留 30 天，一次最多查詢 72 小時**：30 天是建立資料庫時的設定，72 小時是配合 InfluxDB 3 免費版的查詢限制。只記錄有發送的資料，停止發送的期間沒有數據。
+- **InfluxDB 中斷時，等待寫入的數據只在記憶體**：最多 5 萬筆，超過會丟棄最舊的；恢復前重啟網站就會遺失。生產紀錄存在 PostgreSQL，不受影響。
 - **部分欄位不擬真**：ITRI 的 IsConnected 在發送期間固定為 true，生產中的 cycletime 每次發送都是隨機值，operationtime 依實際生產時間累加，不等於 cycletime 總和；待機 / 暫停時固定的 operatingmode 與 cycletime 不會存檔，重啟後會重新隨機一次。電流環的讀值是模型計算的，不是現場量測資料。
 - **QoS 0、不保留訊息（retain = false）**：Broker 或網路異常時訊息可能遺失，新訂閱者要等下一次發送才會收到資料。
 - 發送間隔最短 1 秒、最長 3600 秒；每台 ITRI 設備每次發送 11 則訊息、電流環與 PLC 各 1 則，設備數量很多時請留意 Broker 負載。
