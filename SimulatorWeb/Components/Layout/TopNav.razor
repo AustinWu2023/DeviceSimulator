@@ -54,7 +54,8 @@
         <AuthorizeView Policy="@Policies.ManageDevices">
         <NavLink href="mqtt-brokers" class="@(_disconnected > 0 ? "nav-mqtt critical" : "nav-mqtt")" title="管理 MQTT 連線">
             <span class="icon" aria-hidden="true">@(_disconnected > 0 ? "✕" : "●")</span>
-            MQTT<span class="nav-mqtt-detail"> @(_disconnected > 0 ? $"{_disconnected} 個斷線" : "連線")</span>
+            @* 空格要在 span 外面，元素開頭的空白會被 Razor 移除 *@
+            MQTT <span class="nav-mqtt-detail">@(_disconnected > 0 ? $"{_disconnected} 個斷線" : "連線")</span>
         </NavLink>
         <a href="swagger" target="_blank" class="nav-wide">API 文件 ↗</a>
         </AuthorizeView>
