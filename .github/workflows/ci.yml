@@ -32,7 +32,7 @@ jobs:
       - name: 建置
         run: dotnet build DeviceSimulator.sln -c Release --no-restore
 
-      # 測試不需要外部的 MQTT Broker
+      # 測試不需要外部的 MQTT Broker；資料庫由測試自行用 Docker 啟動
       - name: 測試
         run: >-
           dotnet test DeviceSimulator.sln -c Release --no-build

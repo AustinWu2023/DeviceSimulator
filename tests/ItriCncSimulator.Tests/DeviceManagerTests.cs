@@ -1,5 +1,4 @@
 using ItriCncSimulator.Models;
-using ItriCncSimulator.Persistence;
 using ItriCncSimulator.Simulation;
 using Microsoft.Extensions.Logging.Abstractions;
 using MqttBrokerManagement;
@@ -11,7 +10,7 @@ public class DeviceManagerTests
     private static readonly DateTimeOffset T0 = new(2026, 1, 1, 8, 0, 0, TimeSpan.Zero);
 
     private readonly ManualTime _time = new(T0);
-    private readonly MemoryStore _store = new();
+    private readonly MemoryStore<DeviceDefinition> _store = new(d => d.Id);
     private readonly MqttBrokerManager _brokers = TestBrokers.Create();
     private readonly TopicRegistry _topics = new();
     private readonly DeviceManager _devices;
@@ -255,6 +254,41 @@ public class DeviceManagerTests
         Assert.Empty(_devices.GetAll());
     }
 
+    [Fact]
+    public void Failed_writes_are_retried_at_the_next_checkpoint()
+    {
+        var removed = AddDevice("CNC-01");
+        var kept = AddDevice("CNC-02");
+
+        _store.Fail = true;
+        _devices.PowerOff(kept); // 停止發送的設備不在定期存檔的範圍，也要補上
+        _devices.Remove(removed);
+        Assert.True(_store.Saved[kept].PublishEnabled);
+
+        _store.Fail = false;
+        _devices.CheckpointIfDue(_time.Advance(30));
+        Assert.False(_store.Saved[kept].PublishEnabled);
+        Assert.Equal([kept], _store.Saved.Keys);
+
+        var saves = _store.SaveCount;
+        _devices.CheckpointIfDue(_time.Advance(30)); // 補上後就不再重複
+        Assert.Equal(saves, _store.SaveCount);
+    }
+
+    [Fact]
+    public void Unsaved_brokers_are_retried_before_the_devices_that_use_them()
+    {
+        var store = new MemoryStore<BrokerDefinition>(b => b.Id) { Fail = true };
+        var brokers = TestBrokers.Create(store);
+        var devices = new DeviceManager(_store, brokers, new TopicRegistry(), new RandomMachineSignals(), _time, NullLogger<DeviceManager>.Instance);
+        var broker = brokers.AddBroker("B2");
+        Assert.Empty(store.Saved);
+
+        store.Fail = false;
+        Assert.Null(devices.Add(new DeviceSettings("CNC-01", "p", broker, 1000)).Error);
+        Assert.Equal([broker], store.Saved.Keys);
+    }
+
     // ---------- 與 MQTT 連線的關係 ----------
 
     [Fact]
@@ -292,27 +326,5 @@ public class DeviceManagerTests
 
         Assert.Equal(50, _devices.GetAll().Select(d => d.BaseTopic).Distinct().Count());
         Assert.Equal(50, _store.Saved.Count);
-    }
-
-    private sealed class MemoryStore : IDeviceStore
-    {
-        public Dictionary<Guid, DeviceDefinition> Saved { get; } = [];
-        public int SaveCount { get; private set; }
-        public bool Fail { get; set; }
-
-        public IReadOnlyList<DeviceDefinition> Load() => [.. Saved.Values];
-
-        public void Save(DeviceDefinition device)
-        {
-            if (Fail) throw new IOException("磁碟已滿");
-            SaveCount++;
-            Saved[device.Id] = device;
-        }
-
-        public void Delete(Guid id)
-        {
-            if (Fail) throw new IOException("磁碟已滿");
-            Saved.Remove(id);
-        }
     }
 }

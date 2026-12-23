@@ -129,7 +129,6 @@ public class PlcApiTests : ApiTest
         Restart();
 
         Assert.False((await GetJson($"/api/plcs/{id}")).GetProperty("running").GetBoolean());
-        Assert.True(File.Exists(Path.Combine(DataDirectory, "plcs.json")));
         Assert.Equal(1, (await GetJson("/api/status")).GetProperty("plcCount").GetInt32());
     }
 

@@ -138,7 +138,7 @@ public sealed class EnergyMeter : ISource<EnergyMeterSettings, FinderPayload>
         if (s.Name.Length == 0) return "請輸入電流環名稱";
         if (s.Name.Length > MaxNameLength) return $"電流環名稱不可超過 {MaxNameLength} 個字";
         if (s.Name.IndexOfAny(['/', '+', '#']) >= 0) return "電流環名稱不可包含 / + # 字元";
-        if (TopicPath.ContainsWildcard(s.TopicPrefix)) return "Topic 前綴不可包含 + # 字元";
+        if (TopicPath.GetPrefixError(s.TopicPrefix) is { } prefixError) return prefixError;
         if (PublishInterval.GetValidationError(s.IntervalMs) is { } intervalError) return intervalError;
         // 用 is not 的寫法，NaN 也會被擋下
         if (s.Voltage is not (>= MinVoltage and <= MaxVoltage))

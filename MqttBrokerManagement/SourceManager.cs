@@ -17,11 +17,12 @@ public abstract class SourceManager<TSource, TSettings, TData, TJob, TSnapshot>(
     where TJob : PublishJob
     where TSnapshot : class
 {
-    // 累計值只存在記憶體中，定期寫回檔案，避免異常關閉時遺失太多
+    // 累計值只存在記憶體中，定期存檔，避免異常關閉時遺失太多
     private static readonly TimeSpan CheckpointInterval = TimeSpan.FromSeconds(30);
 
     private readonly object _gate = new();
     private readonly List<TSource> _sources = [];
+    private readonly PendingWrites<TSource> _writes = new(s => s.Id, logger, typeof(TSource).Name);
     private DateTimeOffset _lastCheckpoint = time.GetUtcNow();
 
     // ---------- 由各模組提供 ----------
@@ -52,24 +53,18 @@ public abstract class SourceManager<TSource, TSettings, TData, TJob, TSnapshot>(
     /// <summary>狀態改變時寫入日誌的文字</summary>
     protected abstract string DescribeState(TSource source);
 
-    // 以下存檔方法都在鎖內呼叫，請用 TrySave 包住寫入。所有設備存在同一個檔案時，只需要實作 SaveSources
+    // 以下在鎖內呼叫，失敗時直接拋出例外，由共用流程記錄並重試
 
-    /// <summary>存檔所有設備</summary>
-    protected abstract void SaveSources(DateTimeOffset now);
+    /// <summary>存檔列出的設備</summary>
+    protected abstract void Save(IReadOnlyCollection<TSource> sources, DateTimeOffset now);
 
-    /// <summary>存檔剛新增或改變的設備</summary>
-    protected virtual void SaveChanged(TSource source, DateTimeOffset now) => SaveSources(now);
+    /// <summary>從存檔移除設備</summary>
+    protected abstract void Delete(Guid id);
 
-    /// <summary>從存檔移除設備，此時已不在 <see cref="Sources"/></summary>
-    protected virtual void SaveRemoved(TSource source, DateTimeOffset now) => SaveSources(now);
-
-    /// <summary>定期存檔</summary>
-    protected virtual void SaveCheckpoint(DateTimeOffset now) => SaveSources(now);
+    /// <summary>是否需要定期存檔（累計值會隨時間改變）</summary>
+    protected virtual bool NeedsCheckpoint(TSource source) => true;
 
     // ---------- 共用流程 ----------
-
-    /// <summary>目前的設備，只能在鎖內（上面的覆寫方法）使用</summary>
-    protected IReadOnlyList<TSource> Sources => _sources;
 
     protected string BrokerNameOf(TSource source) => brokers.NameOf(source.Settings.BrokerId);
 
@@ -101,7 +96,7 @@ public abstract class SourceManager<TSource, TSettings, TData, TJob, TSnapshot>(
             if (Find(id) is not { } source) return false;
             _sources.Remove(source);
             topics.Release(id);
-            SaveRemoved(source, time.GetUtcNow());
+            _writes.Delete(id, Delete);
             logger.LogInformation("[{Tag}] 刪除 {Topic}", LogTag, source.Settings.Topic);
             return true;
         }
@@ -125,22 +120,21 @@ public abstract class SourceManager<TSource, TSettings, TData, TJob, TSnapshot>(
         lock (_gate) Find(id)?.RecordPublish(data, at, error);
     }
 
-    /// <summary>距離上次超過 30 秒時，把累計值寫回檔案</summary>
+    /// <summary>距離上次超過 30 秒時，存檔累計值，並補上先前失敗的</summary>
     public void CheckpointIfDue(DateTimeOffset now)
     {
         lock (_gate)
         {
-            if (_sources.Count == 0 || now - _lastCheckpoint < CheckpointInterval) return;
+            if (now - _lastCheckpoint < CheckpointInterval) return;
             _lastCheckpoint = now;
-            SaveCheckpoint(now);
+            Persist(_sources.Where(NeedsCheckpoint), now);
         }
     }
 
-    /// <summary>關閉時把目前狀態完整寫回檔案</summary>
+    /// <summary>關閉時完整存檔目前狀態</summary>
     public void SaveAll()
     {
-        lock (_gate)
-            if (_sources.Count > 0) SaveSources(time.GetUtcNow());
+        lock (_gate) Persist(_sources, time.GetUtcNow());
     }
 
     /// <summary>還原存檔的設備。Topic 重複時只提醒，不影響既有設備</summary>
@@ -168,7 +162,7 @@ public abstract class SourceManager<TSource, TSettings, TData, TJob, TSnapshot>(
             var source = create(settings, now);
             if (ClaimTopics(source.Id, source.Settings) is { } conflict) return new(null, conflict);
             _sources.Add(source);
-            SaveChanged(source, now);
+            Persist([source], now);
             logger.LogInformation("[{Tag}] 新增 {Topic}", LogTag, source.Settings.Topic);
             return new(ToSnapshot(source, now));
         }
@@ -184,7 +178,7 @@ public abstract class SourceManager<TSource, TSettings, TData, TJob, TSnapshot>(
 
             var now = time.GetUtcNow();
             source.Reconfigure(settings, now);
-            SaveChanged(source, now);
+            Persist([source], now);
             logger.LogInformation("[{Tag}] 更新 {Topic}", LogTag, source.Settings.Topic);
             return new(ToSnapshot(source, now));
         }
@@ -200,24 +194,18 @@ public abstract class SourceManager<TSource, TSettings, TData, TJob, TSnapshot>(
             var now = time.GetUtcNow();
             if (change(source, now))
             {
-                SaveChanged(source, now);
+                Persist([source], now);
                 logger.LogInformation("[{Tag}] {Topic} → {State}", LogTag, source.Settings.Topic, DescribeState(source));
             }
             return ToSnapshot(source, now);
         }
     }
 
-    /// <summary>存檔失敗不影響模擬，設備仍保留在記憶體中，只記錄日誌</summary>
-    protected void TrySave(Action save, string failure = "存檔失敗")
+    private void Persist(IEnumerable<TSource> changed, DateTimeOffset now)
     {
-        try
-        {
-            save();
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "[{Tag}] {Failure}", LogTag, failure);
-        }
+        // 設備會參照 MQTT 連線，連線要先存成功
+        brokers.RetryUnsaved();
+        _writes.Save(changed, _sources, items => Save(items, now), Delete);
     }
 
     private TSource? Find(Guid id) => _sources.FirstOrDefault(s => s.Id == id);

@@ -1,5 +1,4 @@
 using EnergyMeterSimulator.Models;
-using EnergyMeterSimulator.Persistence;
 using MqttBrokerManagement;
 
 namespace EnergyMeterSimulator.Simulation;
@@ -38,9 +37,9 @@ public sealed record EnergyMeterPublishJob(Guid SourceId, Guid BrokerId, string 
 public sealed class EnergyMeterManager
     : SourceManager<EnergyMeter, EnergyMeterSettings, FinderPayload, EnergyMeterPublishJob, EnergyMeterSnapshot>
 {
-    private readonly IEnergyMeterStore _store;
+    private readonly IDefinitionStore<EnergyMeterDefinition> _store;
 
-    public EnergyMeterManager(IEnergyMeterStore store, MqttBrokerManager brokers, TopicRegistry topics, TimeProvider time,
+    public EnergyMeterManager(IDefinitionStore<EnergyMeterDefinition> store, MqttBrokerManager brokers, TopicRegistry topics, TimeProvider time,
         ILogger<EnergyMeterManager> logger) : base(brokers, topics, time, logger)
     {
         _store = store;
@@ -85,8 +84,10 @@ public sealed class EnergyMeterManager
 
     protected override string DescribeState(EnergyMeter m) => $"{m.State}{(m.PublishEnabled ? "" : "（停止發送）")}";
 
-    protected override void SaveSources(DateTimeOffset now) =>
-        TrySave(() => _store.Save(Sources.Select(m => m.ToDefinition(now))));
+    protected override void Save(IReadOnlyCollection<EnergyMeter> meters, DateTimeOffset now) =>
+        _store.Save([.. meters.Select(m => m.ToDefinition(now))]);
+
+    protected override void Delete(Guid id) => _store.Delete(id);
 
     private static EnergyMeterResult ToResult(SourceResult<EnergyMeterSnapshot> r) =>
         r.NotFound ? EnergyMeterResult.Missing() : new(r.Snapshot, r.Error);

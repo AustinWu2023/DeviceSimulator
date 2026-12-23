@@ -409,9 +409,15 @@ public class DeviceTests
     public void Alarm_entry_matches_real_device_format()
     {
         var at = new DateTimeOffset(2026, 1, 1, 2, 0, 0, 450, TimeSpan.Zero); // 台灣時間 10:00:00.450
-        Assert.Equal("2026-01-01 10:00:00.000| 2003| EX |  SPINDLE OVERHEAT", AlarmType.Find("2003")!.ToAlarmLogEntry(at));
-        Assert.Equal("2026-01-01 10:00:00.000| 3001| PS | 找不到加工程式", AlarmType.Find("3001")!.ToAlarmLogEntry(at));
-        Assert.Equal("2026-01-01 10:00:00.000| 4001| OT | X 軸超出正向行程", AlarmType.Find("4001")!.ToAlarmLogEntry(at));
+        Assert.Equal("2026-01-01 10:00:00.000| 2003| EX |  SPINDLE OVERHEAT", Entry("2003"));
+        Assert.Equal("2026-01-01 10:00:00.000| 3001| PS | 找不到加工程式", Entry("3001"));
+        Assert.Equal("2026-01-01 10:00:00.000| 4001| OT | X 軸超出正向行程", Entry("4001"));
+
+        string Entry(string code)
+        {
+            var alarm = AlarmType.Find(code)!;
+            return new AlarmRecord(at, alarm.Code, alarm.Level, alarm.Message).ToLogEntry();
+        }
     }
 
     [Fact]
@@ -469,7 +475,7 @@ public class DeviceTests
         var entries = Enumerable.Range(0, 12).Select(i => $"2026-01-01 16:00:{i:00}.000| 2001| EX |  DOOR OPEN").ToList();
         var def = NewDevice().ToDefinition(T0);
         // 舊版模擬器的格式：沒有時間與等級，或是沒有空白的 FAULT / WARNING
-        def.AlarmHistory = "1001 主軸過載;2026-01-01 15:00:00.500|1001|FAULT|主軸過載;" + string.Join(';', entries);
+        def.Alarms = [.. AlarmRecord.ParseHistory("1001 主軸過載;2026-01-01 15:00:00.500|1001|FAULT|主軸過載;" + string.Join(';', entries))];
 
         var c = Device.Restore(def, Signals, T0).TakeDueMessage(T0)!.Controller;
         Assert.Equal(string.Join(';', entries.Skip(2)), c.AlarmHistory);
@@ -655,12 +661,12 @@ public class DeviceTests
         var def = new DeviceDefinition
         {
             Id = Guid.NewGuid(), Name = "CNC-11", TopicPrefix = "p", IntervalMs = 1000, State = ProductionState.Paused,
-            Program = "O1234", AlarmHistory = history, ActiveAlarmCode = "2001", CreatedAt = T0
+            Program = "O1234", Alarms = [.. AlarmRecord.ParseHistory(history)], ActiveAlarmCode = "2001", CreatedAt = T0
         };
 
         var saved = Device.Restore(def, Signals, T0).ToDefinition(At(1));
         Assert.Equal("O1234", saved.Program);
-        Assert.Equal(history, saved.AlarmHistory);
+        Assert.Equal(history, AlarmRecord.ToHistory(saved.Alarms));
         Assert.Equal("2001", saved.ActiveAlarmCode);
 
         var c = Device.Restore(saved, Signals, At(2)).TakeDueMessage(At(2))!.Controller;
@@ -673,7 +679,7 @@ public class DeviceTests
     public void Legacy_alarm_text_is_dropped_on_restore()
     {
         var def = NewDevice().ToDefinition(T0);
-        def.AlarmHistory = "1001 主軸過載";
+        def.Alarms = [.. AlarmRecord.ParseHistory("1001 主軸過載")];
 
         var c = Device.Restore(def, Signals, T0).TakeDueMessage(T0)!.Controller;
         Assert.Equal("", c.AlarmHistory);

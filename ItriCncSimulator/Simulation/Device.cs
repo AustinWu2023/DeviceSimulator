@@ -49,7 +49,7 @@ public sealed class Device : ISource<DeviceSettings, ItriCnc>
     private int? _heldMode;                // 待機 / 暫停時固定的加工模式
     private TimeSpan? _heldCycleTime;      // 待機 / 暫停時固定的 Cycle Time
     private string _program;               // 加工程式名稱，每次從待機開始生產時更換
-    private string _alarmHistory = "";     // 警報紀錄，最舊的在最前面，最多 MaxAlarmHistory 筆；解除後仍保留
+    private List<AlarmRecord> _alarms = []; // 警報紀錄，最舊的在最前面，最多 MaxAlarmHistory 筆；解除後仍保留
 
     private Device(Guid id, DeviceSettings settings, DateTimeOffset createdAt, IMachineSignals signals, string? program = null)
     {
@@ -97,7 +97,7 @@ public sealed class Device : ISource<DeviceSettings, ItriCnc>
             _operationTime = def.OperationTime,
             _runtime = def.Runtime,
             _poweredSince = def.PublishEnabled ? now : null,
-            _alarmHistory = RestoreAlarmHistory(def.AlarmHistory),
+            _alarms = [.. def.Alarms.TakeLast(MaxAlarmHistory)],
             ActiveAlarm = AlarmType.Find(def.ActiveAlarmCode),
             _nextPublishAt = now
         };
@@ -117,7 +117,7 @@ public sealed class Device : ISource<DeviceSettings, ItriCnc>
         Runtime = RuntimeAt(now),
         OperationTime = OperationTimeAt(now),
         Program = _program,
-        AlarmHistory = _alarmHistory,
+        Alarms = [.. _alarms],
         ActiveAlarmCode = ActiveAlarm?.Code,
         CreatedAt = CreatedAt
     };
@@ -129,7 +129,7 @@ public sealed class Device : ISource<DeviceSettings, ItriCnc>
         if (s.Name.Length == 0) return "請輸入設備名稱";
         if (s.Name.Length > MaxNameLength) return $"設備名稱不可超過 {MaxNameLength} 個字";
         if (s.Name.Contains('/') || TopicPath.ContainsWildcard(s.Name)) return "設備名稱不可包含 / + # 字元";
-        if (TopicPath.ContainsWildcard(s.TopicPrefix)) return "Topic 前綴不可包含 + # 字元";
+        if (TopicPath.GetPrefixError(s.TopicPrefix) is { } prefixError) return prefixError;
         return PublishInterval.GetValidationError(s.IntervalMs);
     }
 
@@ -196,9 +196,6 @@ public sealed class Device : ISource<DeviceSettings, ItriCnc>
     /// <summary>alarmhistory 最多保留的筆數（實際 ITRI 設備為 50 筆，模擬器只需 10 筆）；滿了之後排除最早的</summary>
     public const int MaxAlarmHistory = 10;
 
-    /// <summary>alarmhistory 多筆之間的分隔符，與下游系統解析的格式一致</summary>
-    private const char AlarmHistorySeparator = ';';
-
     /// <summary>
     /// 觸發警報，持續到解除為止；已有其他警報時換成新的。已停止發送（關機）時不可觸發。
     /// 新警報接在 alarmhistory 最後面，超過 MaxAlarmHistory 筆時排除最前面最早的
@@ -207,7 +204,7 @@ public sealed class Device : ISource<DeviceSettings, ItriCnc>
     {
         if (!PublishEnabled || ActiveAlarm == alarm) return false;
         ActiveAlarm = alarm;
-        _alarmHistory = JoinAlarmHistory(SplitAlarmHistory(_alarmHistory).Append(alarm.ToAlarmLogEntry(now)));
+        _alarms = [.. _alarms.Append(new AlarmRecord(now, alarm.Code, alarm.Level, alarm.Message)).TakeLast(MaxAlarmHistory)];
         _nextPublishAt = now;
         return true;
     }
@@ -220,21 +217,6 @@ public sealed class Device : ISource<DeviceSettings, ItriCnc>
         _nextPublishAt = now;
         return true;
     }
-
-    // 不可 Trim：欄位前後的空白是實際設備的格式
-    private static IEnumerable<string> SplitAlarmHistory(string? history) =>
-        (history ?? "").Split(AlarmHistorySeparator, StringSplitOptions.RemoveEmptyEntries);
-
-    private static string JoinAlarmHistory(IEnumerable<string> entries) =>
-        string.Join(AlarmHistorySeparator, entries.TakeLast(MaxAlarmHistory));
-
-    // 實際設備的格式：「yyyy-MM-dd HH:mm:ss.000| 警報碼| 等級 | 訊息」
-    private static readonly System.Text.RegularExpressions.Regex DeviceAlarmEntry =
-        new(@"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\| \S+\| [A-Z]+ \| ");
-
-    /// <summary>還原存檔的 alarmhistory。舊版模擬器的格式跟實際設備不同，略過不還原</summary>
-    private static string RestoreAlarmHistory(string? history) =>
-        JoinAlarmHistory(SplitAlarmHistory(history).Where(e => DeviceAlarmEntry.IsMatch(e)));
 
     // ---------- 發送開關 ----------
 
@@ -343,7 +325,7 @@ public sealed class Device : ISource<DeviceSettings, ItriCnc>
                     _ => 0                        // 準備就緒
                 },
                 AlarmStatus = ActiveAlarm is not null,
-                AlarmHistory = _alarmHistory,
+                AlarmHistory = AlarmRecord.ToHistory(_alarms),
                 Program = _program,
                 // 加工時間每過 1 秒執行下一行；待機時沒有執行程式
                 CurrentBlock = State == ProductionState.Idle ? "" : NcBlocks[(long)operationTime.TotalSeconds % NcBlocks.Length],

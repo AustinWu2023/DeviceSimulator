@@ -3,7 +3,8 @@
 ## 環境需求
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)。裝了多個版本時，先用 `dotnet --version` 確認是 10.x
-- 使用 Aspire 時需要 Docker；不使用時需要一個可連線的 MQTT Broker
+- Docker：Aspire 與資料庫相關的測試都會用到
+- 不使用 Aspire 時，需要自己準備 PostgreSQL（15 以上）與 MQTT Broker
 
 ## 使用 Aspire 執行（建議）
 
@@ -13,17 +14,36 @@
 dotnet run --project DeviceSimulator.AppHost
 ```
 
-會一次啟動專用的 MQTT Broker 與 SimulatorWeb，不需要自己起 Broker。console 會顯示 Aspire 儀表板的登入網址，可以看各服務的狀態、日誌、指標與追蹤。按 `Ctrl+C` 全部停止。
+會啟動 SimulatorWeb；PostgreSQL 與 MQTT Broker 沒有設定時會自動啟動專用的容器，不需要自己準備。第一次啟動會建立 6 台範例設備，開啟「發送」後才會送出資料。console 會顯示 Aspire 儀表板的登入網址，可以看各服務的狀態、日誌、指標與追蹤。按 `Ctrl+C` 全部停止。
 
 | 項目 | 位置 |
 |---|---|
 | SimulatorWeb | `http://localhost:9201` |
-| MQTT Broker | `localhost:1884`（允許匿名連線） |
+| MQTT Broker | `localhost:1884`（允許匿名連線），或設定的 Broker |
+| PostgreSQL | port 每次不同，連線字串可在儀表板查看；或設定的資料庫 |
 
-- 訂閱訊息（不需安裝 mosquitto）：`docker exec $(docker ps -qf 'name=^mqtt-[a-z]{8}$') mosquitto_sub -t '#' -v`
-- 預設 MQTT 連線固定指向這個 Broker：主機、port、帳號、密碼與 TLS 由 AppHost 指定，不受環境變數影響；其他設定（例如 `MQTT__BASETOPICPREFIX`）照常生效。
-- 設備存檔與直接執行時相同，都在 `SimulatorWeb/data/`。**在網頁上自行新增的 MQTT 連線也會照常連線與發送**，不會改成本機 Broker。
-- 不要和直接執行同時使用：兩者共用同一份存檔，會互相覆蓋（見[限制](architecture.md#限制)）。
+### 使用本機已有的 PostgreSQL 與 MQTT Broker
+
+已經有共用的服務時，設定一次就不會再啟動專用的容器。兩項各自獨立，可以只設定其中一項：
+
+```bash
+dotnet user-secrets set "ConnectionStrings:DeviceSimulator" \
+  "Host=localhost;Port=5432;Database=device_simulator;Username=device_simulator;Password=<密碼>" --project DeviceSimulator.AppHost
+dotnet user-secrets set "AppHost:MqttHost" "localhost" --project DeviceSimulator.AppHost
+```
+
+- port 不是 1883 時，再設定 `AppHost:MqttPort`。只支援免帳密的 Broker；其他 Broker 請在網頁上新增連線。
+- AppHost 與 SimulatorWeb 共用同一份 user secrets，連線字串在任一個專案設定都有效。
+- 要改回專用的容器，用 `dotnet user-secrets remove "<名稱>" --project DeviceSimulator.AppHost` 移除設定。
+- 修改或移除設定後，重新啟動 AppHost 就會生效。
+
+### 注意事項
+
+- 訂閱專用 Broker 的訊息（不需安裝 mosquitto）：`docker exec $(docker ps -qf 'name=^mqtt-[a-z]{8}$') mosquitto_sub -t '#' -v`
+- 預設 MQTT 連線的主機、port、帳號、密碼與 TLS 由 AppHost 指定，不受 `MQTT__HOST` 等環境變數影響；其他設定（例如 `MQTT__BASETOPICPREFIX`）照常生效。
+- 專用的資料庫存在 Docker volume `device-simulator-aspire-postgres`，刪掉它即可從頭開始。密碼自動產生，由 Aspire 存在 `~/.aspire/secrets/`。**在網頁上自行新增的 MQTT 連線也會照常連線與發送**，不會改成本機 Broker。
+- `SimulatorWeb/data/` 有舊的 JSON 存檔時，會匯入第一個使用的資料庫並改名保留，之後不會再匯入其他資料庫。
+- 出現 `DNX could not restore or run aspire.cli` 時，代表 `PATH` 上的 `dotnet` 不是 .NET 10。
 - 啟動的服務、port 與 Broker 設定在 `DeviceSimulator.AppHost/`（`AppHost.cs`、`mosquitto.conf`）。
 - Aspire 只用於本機開發，部署仍使用 Docker Compose（見 [deploy.md](deploy.md)）。
 
@@ -37,6 +57,18 @@ docker run -d --name mosquitto -p 1883:1883 eclipse-mosquitto:2 \
   sh -c 'printf "listener 1883\nallow_anonymous true\n" > /tmp/m.conf && mosquitto -c /tmp/m.conf'
 ```
 
+準備 PostgreSQL，並把連線字串存在 user secrets（只需一次，不會進版控）：
+
+```bash
+docker run -d --name device-simulator-db -p 5432:5432 -v device-simulator-db:/var/lib/postgresql/data \
+  -e POSTGRES_DB=device_simulator -e POSTGRES_USER=device_simulator -e POSTGRES_PASSWORD=device_simulator postgres:17-alpine
+
+dotnet user-secrets set "ConnectionStrings:DeviceSimulator" \
+  "Host=localhost;Port=5432;Database=device_simulator;Username=device_simulator;Password=device_simulator" --project SimulatorWeb
+```
+
+已有 PostgreSQL 時，建立一個空的資料庫並改成自己的連線字串即可，資料表會在啟動時自動建立。
+
 ```bash
 cd SimulatorWeb
 # 指向本機 Broker（appsettings 預設就是 localhost）
@@ -45,7 +77,8 @@ dotnet run
 ```
 
 - 網址看 console 顯示的 `Now listening on: http://localhost:xxxx`。
-- 設備存檔在 `SimulatorWeb/data/`（已加入 `.gitignore`），刪掉這個資料夾即可從空白開始。
+- 設備存在資料庫；`SimulatorWeb/data/keys/` 是加密 MQTT 密碼的金鑰（已加入 `.gitignore`），刪掉後要重新輸入密碼。
+- 不想要範例設備時，第一次啟動前設定 `export DATABASE__SEEDDEMODATA=false`。
 - 訂閱看實際發送的訊息：
 
 ```bash
@@ -57,7 +90,9 @@ docker exec mosquitto mosquitto_sub -t '#' -v
 可以用 SDK 容器建置與測試（不會在專案內產生 bin / obj）：
 
 ```bash
-docker run --rm -v "$PWD":/repo:ro mcr.microsoft.com/dotnet/sdk:10.0-noble sh -c \
+docker run --rm -v "$PWD":/repo:ro -v /var/run/docker.sock:/var/run/docker.sock \
+  --add-host host.docker.internal:host-gateway -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal \
+  mcr.microsoft.com/dotnet/sdk:10.0-noble sh -c \
   'cp -r /repo /src && cd /src && rm -rf */bin */obj tests/*/bin tests/*/obj && dotnet test DeviceSimulator.sln'
 ```
 
@@ -67,8 +102,9 @@ docker run --rm -v "$PWD":/repo:ro mcr.microsoft.com/dotnet/sdk:10.0-noble sh -c
 dotnet test DeviceSimulator.sln
 ```
 
-- 測試專案：`tests/ItriCncSimulator.Tests`、`tests/EnergyMeterSimulator.Tests`、`tests/PlcSimulator.Tests`、`tests/MqttBrokerManagement.Tests`、`tests/SimulatorWeb.Tests`（xUnit），共用的測試工具在 `tests/Shared`。
-- 測試不需要網路，也不會連到任何 MQTT Broker：`SimulatorWeb.Tests` 會啟動真正的網站，但移除背景發送並使用暫存資料夾。
+- 測試專案：`tests/ItriCncSimulator.Tests`、`tests/EnergyMeterSimulator.Tests`、`tests/PlcSimulator.Tests`、`tests/MqttBrokerManagement.Tests`、`tests/DeviceSimulator.Persistence.Tests`、`tests/SimulatorWeb.Tests`（xUnit），共用的測試工具在 `tests/Shared` 與 `tests/Shared.Database`。
+- **需要 Docker**：後兩個專案用 Testcontainers 啟動用完即丟的 PostgreSQL，每個測試使用獨立的資料庫，結束後自動移除。第一次會下載 `postgres:17-alpine`。
+- 測試不會連到任何 MQTT Broker：`SimulatorWeb.Tests` 會啟動真正的網站，但移除背景發送。
 - 業務規則集中在實體（充血模型）：ITRI 設備為 `ItriCncSimulator/Simulation/Device.cs`，電流環為 `EnergyMeterSimulator/Simulation/EnergyMeter.cs`，PLC 為 `PlcSimulator/Simulation/Plc.cs`、`PlcTagRules.cs` 與 `CncMachine.cs`。測試直接建立實體並傳入時間，不需要 MQTT、檔案或等待真實時間。
 - ITRI 設備的涵蓋範圍：
   - 建立與驗證（名稱、前綴、間隔的規則與錯誤訊息）
@@ -78,9 +114,10 @@ dotnet test DeviceSimulator.sln
   - 發送開關（停止時暫停並送一次離線訊息、停止期間不能開始、重新開啟）
   - 待機 / 暫停時固定 operatingmode 與 cycletime
   - 警報（觸發、持續、換成其他警報、解除、不影響生產、訊息格式，且不會自行發生）
-  - 存檔與還原（重啟後從重啟當下繼續累加、舊版存檔相容）
+  - 存檔與還原（重啟後從重啟當下繼續累加、舊版警報格式）
   - 編輯設定與發送結果記錄
-- 各個 Manager 的涵蓋範圍：自動命名、Topic 不可重複、存檔時機、存檔失敗仍可運作、重啟還原、使用中的 MQTT 連線不能刪除、同時新增。
+- 各個 Manager 的涵蓋範圍：自動命名、Topic 不可重複、存檔時機、存檔失敗仍可運作並自動補存、重啟還原、使用中的 MQTT 連線不能刪除、同時新增。
+- 資料庫的涵蓋範圍：每個欄位存進去再讀出來都相同、只異動有改變的點位、警報紀錄全部保留、密碼加密、唯一與刪除限制、JSON 匯入、範例設備、連不上資料庫時停止啟動、Migration 與程式一致。
 - 網站的涵蓋範圍：
   - `ApiContractTests` 固定 API 網址與回應欄位；失敗代表既有的呼叫端會壞掉，確定要變更時再一起修改測試與 [api.md](api.md)
   - 各 API 的成功、400、404 與重啟後資料還在，以及每個頁面都能開啟
@@ -101,7 +138,7 @@ dotnet test DeviceSimulator.sln
   - RUN / STOP、停止發送、發送排程
   - CNC 類別：FANUC 的 PMC 位址格式、Mazak 的 MTConnect 名稱與狀態文字、SINUMERIK 的狀態代號、三菱的狀態訊號、加工循環、各加工狀態的連動訊號、選擇與更換警報、存檔與還原
   - S7、MELSEC、SYSMAC 位址格式與型別是否相符、CNC 與 PLC 分頁顯示
-  - 編輯與重啟後保留點位的值、存檔中有壞資料時只略過該台
+  - 編輯與重啟後保留點位的值、資料庫中有壞資料時只略過該台
 
 ## CI
 
@@ -116,7 +153,7 @@ dotnet test DeviceSimulator.sln
 DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / compose）
 ├─ Dockerfile
 ├─ Makefile
-├─ docker-compose.yml           # 基底，共用設定（volume）
+├─ docker-compose.yml           # 基底，共用設定（網站、PostgreSQL、volume）
 ├─ docker-compose.dev.yml       # dev 覆蓋（port 9200、dev.env）
 ├─ SimulatorWeb/                # 啟動專案：Web UI、REST API
 │  ├─ envs/                     # 環境變數（dev.env）
@@ -125,7 +162,13 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 │  ├─ Components/               # Blazor Web UI（Pages、Layout、Shared）
 │  ├─ Endpoints/                # FastEndpoints REST API
 │  └─ wwwroot/                  # CSS、JS
-├─ DeviceSimulator.AppHost/     # Aspire：本機開發時一次啟動 MQTT Broker 與 SimulatorWeb
+├─ DeviceSimulator.AppHost/     # Aspire：本機開發時啟動 SimulatorWeb，需要時一併啟動 PostgreSQL 與 MQTT Broker
+├─ DeviceSimulator.Persistence/ # 類別庫：資料庫存檔（EF Core），各模組共用
+│  ├─ Entities/                 # 資料表對應的類別
+│  ├─ Configurations/           # 欄位長度、索引、關聯
+│  ├─ Migrations/               # 由 dotnet ef 產生
+│  ├─ Stores/                   # 存檔介面的實作
+│  └─ Seeding/                  # 啟動時更新資料表、匯入 JSON、範例設備
 ├─ DeviceSimulator.ServiceDefaults/  # OpenTelemetry 與健康檢查的共用設定
 ├─ ItriCncSimulator/            # 類別庫：工研院 CNC 模擬
 │  ├─ ServiceCollectionExtensions.cs  # AddItriCncSimulator()
@@ -133,24 +176,24 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 │  ├─ Simulation/               # Device（設備實體）、DeviceManager（協調者）、假資料產生
 │  ├─ Infrastructure/MqttMessageBuilder/  # ITRI 資料 → MQTT Topic 訊息
 │  ├─ Models/                   # ITRI 資料模型、存檔格式
-│  ├─ Options/                  # 設定類別
-│  └─ Persistence/              # 設備的 JSON 存檔
+│  └─ Options/                  # 設定類別
 ├─ EnergyMeterSimulator/        # 類別庫：電流環（Finder 電表）模擬，結構與 ItriCncSimulator 相同
 ├─ PlcSimulator/                # 類別庫：PLC 模擬（自訂點位，含 FANUC、Mazak、SINUMERIK、三菱、SIMATIC S7、歐姆龍），結構與 EnergyMeterSimulator 相同
-├─ MqttBrokerManagement/        # 類別庫：多 MQTT 連線管理、存檔、背景發送流程、Topic 與間隔規則，各模組共用
-├─ tests/                       # 測試（每個專案各一個測試專案，共用工具在 Shared/）
+├─ MqttBrokerManagement/        # 類別庫：多 MQTT 連線管理、存檔介面、背景發送流程、Topic 與間隔規則，各模組共用
+├─ tests/                       # 測試（每個專案各一個測試專案，共用工具在 Shared/、Shared.Database/）
 ├─ docs/                        # 文件、圖片（images/）與架構圖原始檔（diagrams/）
 └─ DeviceSimulator.sln
 ```
 
 ## 更新架構圖
 
-[architecture.md](architecture.md) 的整體架構圖與 [modules.md](modules.md) 的模組關係圖是用 [Archify](https://github.com/tt-a1i/archify) 產生的圖片，不能直接在 md 修改。其他流程圖是 Mermaid，直接改文字即可。
+[architecture.md](architecture.md) 的整體架構圖、[modules.md](modules.md) 的模組關係圖與 [database-design.md](database-design.md) 的 ER 圖是用 [Archify](https://github.com/tt-a1i/archify) 產生的圖片，不能直接在 md 修改。其他流程圖是 Mermaid，直接改文字即可。
 
 | 圖片 | 原始檔 |
 |---|---|
 | `docs/images/architecture.png` | `docs/diagrams/architecture.json` |
 | `docs/images/modules.png` | `docs/diagrams/modules.json` |
+| `docs/images/database-erd.png` | `docs/diagrams/database-erd.json` |
 
 1. 安裝 Archify（需要 Node.js 18 以上與 Chrome，只需一次）：
 
@@ -166,6 +209,8 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
      docs/diagrams/architecture.json .archify/architecture.html --quality showcase
    ```
 
+   ER 圖的 `architecture` 要換成 `erd`，並使用 `--quality standard`。
+
 4. 用瀏覽器開啟 `.archify/architecture.html`，切換成淺色，從匯出選單選 PNG，覆蓋 `docs/images/` 內的同名圖片。
 5. 原始檔與圖片一起 commit。`.archify/` 是暫存檔，不會進版控。
 
@@ -177,6 +222,18 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 - **新增 ITRI 的 MQTT 欄位**：修改 `ItriCncSimulator/Models/ITRI/Controller.cs`、`Device.BuildPayload` 與 `TopicMessageBuilder`，並更新 [api.md](api.md) 的訊息格式。
 - **新增或移除模擬模組**：步驟與要修改的檔案見 [modules.md](modules.md)。
 - **新增 API**：在 `SimulatorWeb/Endpoints/` 新增 Endpoint 並設定 `Group<DevicesGroup>()`、`Group<CurrentLoopsGroup>()`、`Group<PlcsGroup>()` 或 `Group<BrokersGroup>()`，Swagger 會自動列出。
-- **存檔格式**：`DeviceDefinition`、`EnergyMeterDefinition`、`PlcDefinition`、`PlcTag` 新增欄位時要給預設值，讓舊的存檔仍能讀取。
+- **新增要存檔的欄位**：
+  1. 修改 `DeviceDefinition`、`EnergyMeterDefinition`、`PlcDefinition` 或 `BrokerDefinition`，以及設備的 `ToDefinition` 與 `Restore`。
+  2. 修改 `DeviceSimulator.Persistence/Entities/` 對應的類別（`Update` 與 `ToDefinition`），長度限制在 `Configurations/`。
+  3. 產生 Migration 並一起 commit，網站啟動時會自動套用：
+
+     ```bash
+     dotnet tool restore
+     dotnet ef migrations add AddSomething --project DeviceSimulator.Persistence
+     ```
+
+  4. 在 `StoreTests` 的測試資料加上新欄位（用非預設值），並更新 [database-design.md](database-design.md) 與 ER 圖。
+- **資料表對應的類別不開放外部修改屬性**，要改變內容請在類別內新增方法；業務規則仍寫在 `Device`、`Plc` 等設備實體。
+- **修改列舉名稱**：資料庫存的是文字，改名時要在 Migration 更新既有資料。
 - **YamlDotNet** 固定為 18.1.2：`FastEndpoints.Swagger` 與 Aspire 間接使用的版本有弱點（[GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h)）。`SimulatorWeb.csproj` 與 `DeviceSimulator.AppHost.csproj` 各有一行，上游改用 18.1.2 以上後即可移除。用 `dotnet list DeviceSimulator.sln package --vulnerable --include-transitive` 檢查。
 - MQTTnet 維持 4.x：5.x 有破壞性變更，升級需另外調整 `MqttBrokerConnection`。

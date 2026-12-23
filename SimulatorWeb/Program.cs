@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Rewrite;
 using System.Text.Json.Serialization;
+using DeviceSimulator.Persistence;
 using EnergyMeterSimulator;
 using FastEndpoints;
 using FastEndpoints.Swagger;
@@ -13,6 +14,9 @@ var builder = WebApplication.CreateBuilder(args);
 
 // OpenTelemetry 與健康檢查（Aspire 儀表板使用）
 builder.AddServiceDefaults();
+
+// 資料庫存檔，MQTT 連線與各模組共用
+builder.Services.AddSimulatorPersistence(builder.Configuration);
 
 // 共用的 MQTT 連線管理
 builder.Services.AddMqttBrokerManagement(builder.Configuration);
@@ -43,6 +47,10 @@ builder.Services.AddFastEndpoints()
     });
 
 var app = builder.Build();
+
+// 建立或更新資料表、匯入舊的 JSON 存檔、建立範例設備。連不上資料庫時停止啟動。
+// 必須是第一步：下面的 UseFastEndpoints 會建立各個 Manager，並載入設備
+await app.Services.InitializeDatabaseAsync();
 
 // API 改名：/api/current-loops → /api/power-analyzers、/api/brokers → /api/mqtt-brokers。
 // 舊網址在伺服器內部改寫到新網址，不用轉址，避免既有呼叫端的 POST、PUT 被 HTTP 用戶端改成 GET。
