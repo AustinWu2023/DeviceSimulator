@@ -14,6 +14,8 @@
 | API | `/api/devices` | `/api/power-analyzers`（舊網址 `/api/current-loops` 由 `Program.cs` 改寫過來） | `/api/plcs` |
 | MQTT 訊息 | 每次 11 個 Topic | 每次一則 JSON | 每次一則 JSON |
 | 資料表 | `itri_devices`、`itri_alarm_logs` | `energy_meters` | `plcs`、`plc_tags`、`cnc_states` |
+| 生產紀錄 | 有 | 沒有 | 只有 CNC 類別 |
+| 設備數據（InfluxDB，選用） | `itri_telemetry` | `energy_telemetry` | `plc_telemetry`，每個點位各一筆 |
 | 測試 | `tests/ItriCncSimulator.Tests` | `tests/EnergyMeterSimulator.Tests` | `tests/PlcSimulator.Tests` |
 
 電流環在程式內部稱為 `EnergyMeter`，對外的 API 與設定沿用 `CurrentLoop`（原因見 [architecture.md](architecture.md)）。
@@ -133,8 +135,9 @@ Aspire（`DeviceSimulator.AppHost`）啟動的是整個 `SimulatorWeb`，新增�
 3. MQTT 連線使用中的提示寫的是「設備、電流環、CNC 或 PLC」，一併修改（檔案見[接上網站](#4-接上網站simulatorweb)）。
 4. 生產紀錄（`production_runs`）是共用的，移除 ITRI 或 PLC 模組後，舊紀錄仍可查詢，不需要刪除。`ProductionSourceType` 的名稱也要保留，否則舊紀錄無法讀取。
 5. 移除 `DeviceSimulator.Persistence` 中該模組的 Entity、設定、Store、匯入與範例資料，並產生 Migration。**這會刪除資料表與裡面的資料**，部署前先備份。
-6. 建置。漏改的程式碼會出現編譯錯誤，照著錯誤訊息補完即可。
-7. 更新[文件清單](#要一起更新的文件)。
+6. 移除 `TelemetryTables` 與 `TelemetryMetric` 中該設備的項目（PLC 只有前者與 `tag:` 的處理）。InfluxDB 中的舊數據不用處理，最多 30 天後會自動刪除。
+7. 建置。漏改的程式碼會出現編譯錯誤，照著錯誤訊息補完即可。
+8. 更新[文件清單](#要一起更新的文件)。
 
 ### 移除電流環
 
@@ -147,10 +150,12 @@ Aspire（`DeviceSimulator.AppHost`）啟動的是整個 `SimulatorWeb`，新增�
 | `Components/Pages/EnergyMeters.razor` | 整個檔案 |
 | `Components/Shared/CurrentChart.razor` | 整個檔案（電流曲線） |
 | `Components/Pages/Dashboard.razor` | `EnergyMeterManager` 注入、頁籤、`else` 的電流環區塊、`_meter` 與 `Meter` 開頭的欄位與方法 |
+| `Components/Pages/Telemetry.razor` | `EnergyMeterManager` 注入，以及設備清單中的電流環 |
 | `Components/Shared/StatusDisplay.cs` | `LoadState` 的方法 |
 | `Endpoints/CurrentLoops/` | 整個資料夾 |
 | `tests/SimulatorWeb.Tests/` | `CurrentLoopApiTests.cs`，以及其他檔案中用到 `power-analyzers` 的部分 |
 | `Endpoints/StatusEndpoint.cs` | `EnergyMeterManager` 與 `CurrentLoopCount` |
+| `tests/DeviceSimulator.Telemetry.Tests` | 專案參考，以及用到 `EnergyMeterPublishJob` 的測試（多個測試用它產生資料，要改用其他設備） |
 | `wwwroot/app.css`、`app.js` | 「電流曲線」與「電流環」的樣式、讀值提示（不移除也不影響執行） |
 
 ### 移除 PLC
@@ -163,10 +168,12 @@ Aspire（`DeviceSimulator.AppHost`）啟動的是整個 `SimulatorWeb`，新增�
 | `Components/Layout/MainLayout.razor` | 「PLC」與「CNC」選單 |
 | `Components/Pages/Plcs.razor`、`Components/Pages/Cncs.razor`、`Components/Shared/PlcListView.razor` | 整個檔案 |
 | `Components/Pages/Dashboard.razor` | `PlcManager` 注入、頁籤、`ShowPlcs`、`ShowCncs` 的區塊、`_plc` 開頭的欄位與 `_cncs` |
+| `Components/Pages/Telemetry.razor` | `PlcManager` 注入，以及設備清單中的 PLC 與 CNC |
 | `Components/Shared/StatusDisplay.cs` | `Plc` 開頭的方法，以及 `PlcTagMode`、`PlcCategory`、`CncState`、`CncSignal` 的方法 |
 | `Endpoints/Plcs/` | 整個資料夾 |
 | `Endpoints/StatusEndpoint.cs` | `PlcManager` 與 `PlcCount` |
 | `tests/SimulatorWeb.Tests/` | `PlcApiTests.cs`，以及其他檔案中用到 `plcs` 的部分 |
+| `tests/DeviceSimulator.Telemetry.Tests` | 專案參考，以及用到 `PlcPublishJob` 的測試 |
 | `wwwroot/app.css` | 「PLC 點位編輯」與 `.cnc-state` 的樣式（不移除也不影響執行） |
 
 ### 移除 ITRI 設備
@@ -181,10 +188,12 @@ Aspire（`DeviceSimulator.AppHost`）啟動的是整個 `SimulatorWeb`，新增�
 | `Components/Layout/MainLayout.razor` | 「ITRI」選單 |
 | `Components/Pages/ItriDevices.razor` | 整個檔案 |
 | `Components/Pages/Dashboard.razor` | `DeviceManager` 注入、頁籤、ITRI 區塊與狀態篩選、相關欄位與方法 |
+| `Components/Pages/Telemetry.razor` | `DeviceManager` 注入，以及設備清單中的 ITRI |
 | `Components/Shared/DeviceStatusFilter.cs` | 整個檔案 |
 | `Components/Shared/StatusDisplay.cs` | `ProductionState` 的方法 |
 | `Endpoints/Devices/` | 整個資料夾 |
-| `tests/SimulatorWeb.Tests/` | `DeviceApiTests.cs`，以及其他檔案中用到 `devices` 的部分 |
+| `tests/SimulatorWeb.Tests/` | `DeviceApiTests.cs`，以及其他檔案中用到 `devices` 的部分（包含 `ProductionRunApiTests.cs`、`TelemetryApiTests.cs`，要改用其他設備測試） |
+| `tests/DeviceSimulator.Telemetry.Tests` | 專案參考，以及用到 `ItriPublishJob` 的測試 |
 | `Endpoints/StatusEndpoint.cs` | `DeviceManager`、`WorkerOptions`，以及 `DefaultIntervalSeconds`、`DeviceCount`、`RunningCount` |
 | `appsettings*.json`、`envs/*.env` | `Worker`、`WORKER__INTERVALMS`（不移除也不影響執行） |
 
