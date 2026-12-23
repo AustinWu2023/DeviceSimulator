@@ -5,8 +5,9 @@ namespace EnergyMeterSimulator;
 
 /// <summary>背景發送電流環的讀值，流程見 <see cref="PublishWorker{TJob}"/></summary>
 public sealed class EnergyMeterPublishWorker(
-    ILogger<EnergyMeterPublishWorker> logger, MqttBrokerManager brokers, EnergyMeterManager meters, TimeProvider time)
-    : PublishWorker<EnergyMeterPublishJob>(brokers, time, logger)
+    ILogger<EnergyMeterPublishWorker> logger, MqttBrokerManager brokers, EnergyMeterManager meters,
+    ITelemetrySink telemetry, TimeProvider time)
+    : PublishWorker<EnergyMeterPublishJob>(brokers, telemetry, time, logger)
 {
     protected override string ModuleName => "電流環";
 

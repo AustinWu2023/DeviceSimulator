@@ -41,6 +41,7 @@ internal sealed class TestApp : WebApplicationFactory<Program>
         builder.UseSetting("CurrentLoop:IntervalMs", "4000");
         builder.UseSetting("Plc:IntervalMs", "5000");
         builder.UseSetting("ConnectionStrings:DeviceSimulator", _connectionString);
+        builder.UseSetting("Telemetry:Influx:Url", ""); // 不可寫入開發者自己設定的 InfluxDB
         builder.UseSetting("Database:SeedDemoData", SeedDemoData ? "true" : "false");
         builder.UseSetting("Storage:KeysDirectory", Path.Combine(_dataDirectory, "keys"));
         builder.UseSetting("Storage:BrokersFile", Path.Combine(_dataDirectory, "brokers.json"));

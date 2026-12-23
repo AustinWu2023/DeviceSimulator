@@ -24,10 +24,23 @@ public sealed record EnergyMeterResult(EnergyMeterSnapshot? Meter, string? Error
 }
 
 /// <summary>Worker 要發送的一筆資料</summary>
-public sealed record EnergyMeterPublishJob(Guid SourceId, Guid BrokerId, string Topic, FinderPayload Data)
+public sealed record EnergyMeterPublishJob(Guid SourceId, Guid BrokerId, string Topic, string Name, FinderPayload Data)
     : PublishJob(SourceId, BrokerId, Topic)
 {
     public override IEnumerable<(string Topic, object Payload)> GetMessages() => [(Topic, Data)];
+
+    public override IEnumerable<TelemetryRow> GetTelemetry() =>
+    [
+        new(TelemetryTables.EnergyMeter, Name, new Dictionary<string, object>
+        {
+            ["voltage"] = Data.Voltage,
+            ["current_ma"] = Data.Current,
+            ["power_w"] = Data.PowerConsumption,
+            ["power_factor"] = Data.PowerFactor,
+            ["total_energy_kwh"] = Data.TotalEnergy,
+            ["frequency"] = Data.Frequence
+        })
+    ];
 }
 
 /// <summary>
@@ -80,7 +93,7 @@ public sealed class EnergyMeterManager
     protected override string? GetValidationError(EnergyMeterSettings settings) => EnergyMeter.GetValidationError(settings);
 
     protected override EnergyMeterPublishJob ToJob(EnergyMeter m, FinderPayload data) =>
-        new(m.Id, m.Settings.BrokerId, m.Settings.Topic, data);
+        new(m.Id, m.Settings.BrokerId, m.Settings.Topic, m.Settings.Name, data);
 
     protected override string DescribeState(EnergyMeter m) => $"{m.State}{(m.PublishEnabled ? "" : "（停止發送）")}";
 

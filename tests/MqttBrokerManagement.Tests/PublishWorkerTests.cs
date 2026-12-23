@@ -66,6 +66,23 @@ public sealed class PublishWorkerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Telemetry_is_recorded_whether_or_not_publishing_succeeds()
+    {
+        foreach (var (port, published) in new[] { (_port, true), (FreePort(), false) })
+        {
+            await using var brokers = NewManager(port);
+            var sink = new MemorySink();
+            var worker = new TestWorker(brokers, sink);
+
+            await worker.StartAsync(CancellationToken.None);
+            await WaitUntil(() => sink.Entries.Any(e => e.Published == published));
+            await worker.StopAsync(CancellationToken.None);
+
+            Assert.All(sink.Entries, e => Assert.Equal("t", e.Row.Table));
+        }
+    }
+
+    [Fact]
     public async Task Uses_the_configured_client_id_prefix()
     {
         var clientId = "";
@@ -159,6 +176,7 @@ public sealed class PublishWorkerTests : IAsyncLifetime
     private sealed record TestJob() : PublishJob(Guid.NewGuid(), MqttBrokerManager.DefaultBrokerId, "dev")
     {
         public override IEnumerable<(string Topic, object Payload)> GetMessages() => [("dev/a", 1), ("dev/b", "x")];
+        public override IEnumerable<TelemetryRow> GetTelemetry() => [new("t", "dev", new Dictionary<string, object> { ["v"] = 1.0 })];
     }
 
     private sealed record StallJob(Guid Broker, string Payload) : PublishJob(Guid.NewGuid(), Broker, "dev")
@@ -168,7 +186,7 @@ public sealed class PublishWorkerTests : IAsyncLifetime
 
     /// <summary>第一次同時發送到兩個 Broker，之後只發送到正常的那個</summary>
     private sealed class StallWorker(MqttBrokerManager brokers, Guid stalledId)
-        : PublishWorker<StallJob>(brokers, TimeProvider.System, NullLogger.Instance)
+        : PublishWorker<StallJob>(brokers, new MemorySink(), TimeProvider.System, NullLogger.Instance)
     {
         private bool _stallSent;
         private int _healthySent;
@@ -196,8 +214,14 @@ public sealed class PublishWorkerTests : IAsyncLifetime
         protected override void SaveAll() { }
     }
 
-    private sealed class TestWorker(MqttBrokerManager brokers)
-        : PublishWorker<TestJob>(brokers, TimeProvider.System, NullLogger.Instance)
+    private sealed class MemorySink : ITelemetrySink
+    {
+        public ConcurrentBag<TelemetryEntry> Entries { get; } = [];
+        public void Record(TelemetryEntry entry) => Entries.Add(entry);
+    }
+
+    private sealed class TestWorker(MqttBrokerManager brokers, MemorySink? sink = null)
+        : PublishWorker<TestJob>(brokers, sink ?? new MemorySink(), TimeProvider.System, NullLogger.Instance)
     {
         public ConcurrentBag<string?> Errors { get; } = [];
         public int SaveAllCount { get; private set; }

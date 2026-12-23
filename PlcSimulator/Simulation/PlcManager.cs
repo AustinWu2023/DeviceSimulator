@@ -25,10 +25,22 @@ public sealed record PlcResult(PlcSnapshot? Plc, string? Error = null, bool NotF
 }
 
 /// <summary>Worker 要發送的一筆資料</summary>
-public sealed record PlcPublishJob(Guid SourceId, Guid BrokerId, string Topic, PlcPayload Data)
+public sealed record PlcPublishJob(Guid SourceId, Guid BrokerId, string Topic, string Name, PlcPayload Data)
     : PublishJob(SourceId, BrokerId, Topic)
 {
     public override IEnumerable<(string Topic, object Payload)> GetMessages() => [(Topic, Data)];
+
+    /// <summary>點位由使用者自訂，所以每個點位各記錄一筆。布林存成 0 或 1，才能和數字一樣畫成趨勢圖</summary>
+    public override IEnumerable<TelemetryRow> GetTelemetry() => Data.Tags.Select(t => new TelemetryRow(TelemetryTables.Plc, Name,
+        new Dictionary<string, object>
+        {
+            [t.Value is string ? "text" : "value"] = t.Value switch
+            {
+                string text => text,
+                bool on => on ? 1.0 : 0.0,
+                var number => Convert.ToDouble(number, System.Globalization.CultureInfo.InvariantCulture)
+            }
+        }, t.Name));
 }
 
 /// <summary>
@@ -155,7 +167,7 @@ public sealed class PlcManager : SourceManager<Plc, PlcSettings, PlcPayload, Plc
     protected override string? GetUpdateError(Plc current, PlcSettings settings) =>
         settings.Category == current.Settings.Category ? null : Plc.CategoryChangedError;
 
-    protected override PlcPublishJob ToJob(Plc p, PlcPayload data) => new(p.Id, p.Settings.BrokerId, p.Settings.Topic, data);
+    protected override PlcPublishJob ToJob(Plc p, PlcPayload data) => new(p.Id, p.Settings.BrokerId, p.Settings.Topic, p.Settings.Name, data);
 
     protected override ProductionStatus? ProductionOf(Plc p, DateTimeOffset now) => p.Production;
 

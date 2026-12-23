@@ -1,0 +1,238 @@
+@using System.Globalization
+@using System.Text
+@implements IDisposable
+@inject ITelemetryQuery Telemetry
+@inject ILogger<TelemetryChart> Logger
+@* 設備數據的趨勢圖：線是平均值，淺色範圍是最小～最大。讀值提示由 app.js 處理。超過 72 小時的範圍分段顯示。 *@
+
+<div class="trend">
+    @if (!Telemetry.Enabled)
+    {
+        <p class="muted small">沒有設定 InfluxDB，所以沒有記錄設備數據。</p>
+    }
+    else
+    {
+        <div class="trend-head">
+            @if (_metrics.Count > 0)
+            {
+                <select aria-label="要顯示的數值" value="@_metricKey" @onchange="e => SelectMetric(e.Value?.ToString())">
+                    @foreach (var m in _metrics)
+                    {
+                        <option value="@m.Key">@m.Label@(m.Unit.Length > 0 ? $"（{m.Unit}）" : "")</option>
+                    }
+                </select>
+            }
+            @if (WindowCount > 1)
+            {
+                <button class="ghost" disabled="@(_window >= WindowCount - 1)" @onclick="() => MoveWindow(1)">較早</button>
+                <span class="small">@Date(WindowFrom)～@Date(WindowTo)</span>
+                <button class="ghost" disabled="@(_window == 0)" @onclick="() => MoveWindow(-1)">較晚</button>
+            }
+        </div>
+
+        @if (_error is not null)
+        {
+            <p class="error-text small" role="alert">⚠ @_error</p>
+        }
+        else if (_series is null)
+        {
+            <p class="muted small">讀取中…</p>
+        }
+        else if (_series.Points.Count == 0)
+        {
+            <p class="muted small">這段時間沒有設備數據。停止發送時不會記錄，超過 30 天的數據會自動刪除。</p>
+        }
+        else
+        {
+            <div class="trend-chart" tabindex="0" role="img" aria-label="@Summary"
+                 data-from="@_from.ToUnixTimeMilliseconds()" data-to="@_to.ToUnixTimeMilliseconds()"
+                 data-unit="@_series.Metric.Unit" data-points="@_data">
+                <div class="trend-y" aria-hidden="true">
+                    @foreach (var tick in _ticks) { <span style="top:@F(Y(tick) / Height * 100)%">@Number(tick)</span> }
+                </div>
+                <div class="chart-plot">
+                    <svg viewBox="0 0 @Width @Height" preserveAspectRatio="none" aria-hidden="true">
+                        @foreach (var p in VisiblePauses)
+                        {
+                            <rect class="trend-pause" x="@F(X(p.From))" y="0" width="@F(Math.Max(1, X(p.To) - X(p.From)))" height="@Height" />
+                        }
+                        @foreach (var tick in _ticks) { <path class="trend-grid" d="M0 @F(Y(tick)) H@(Width)" /> }
+                        <path class="chart-area" d="@_band" />
+                        <path class="chart-line" d="@_line" />
+                        @foreach (var at in VisibleAlarms) { <path class="trend-alarm" d="M@(F(X(at))) 0 V@(Height)" /> }
+                    </svg>
+                    <div class="chart-cross"></div>
+                    <div class="chart-tip"></div>
+                </div>
+                <div class="chart-labels" aria-hidden="true"><span>@Clock(_from)</span><span>@Clock(_from + (_to - _from) / 2)</span><span>@Clock(_to)</span></div>
+            </div>
+            <div class="trend-legend small">
+                <span><i class="key-line"></i>@(_series.BucketSeconds > 1 ? $"平均（每點 {_series.BucketSeconds} 秒）" : _series.Metric.Label)</span>
+                @if (_series.BucketSeconds > 1) { <span><i class="key-band"></i>最小～最大</span> }
+                @if (VisiblePauses.Any()) { <span><i class="key-pause"></i>暫停</span> }
+                @if (VisibleAlarms.Any()) { <span><i class="key-alarm"></i>⚠ 發生警報</span> }
+                <button class="link" aria-expanded="@(_showTable ? "true" : "false")" @onclick="() => _showTable = !_showTable">數值表 @(_showTable ? "▴" : "▾")</button>
+            </div>
+            @if (_showTable)
+            {
+                <div class="trend-table">
+                    <table class="messages">
+                        <tr><th>時間</th><th class="num">平均</th><th class="num">最小</th><th class="num">最大</th></tr>
+                        @foreach (var p in _series.Points)
+                        {
+                            <tr><td>@p.Time.ToLocalTime().ToString("MM/dd HH:mm:ss")</td><td class="num">@Number(p.Average)</td><td class="num">@Number(p.Min)</td><td class="num">@Number(p.Max)</td></tr>
+                        }
+                    </table>
+                </div>
+            }
+        }
+    }
+</div>
+
+@code {
+    // 座標只是比例，實際大小隨版面縮放
+    private const int Width = 1000;
+    private const int Height = 180;
+
+    [Parameter, EditorRequired] public Guid SourceId { get; set; }
+    [Parameter, EditorRequired] public DateTimeOffset From { get; set; }
+    [Parameter, EditorRequired] public DateTimeOffset To { get; set; }
+
+    /// <summary>警報發生的時間，畫成直線</summary>
+    [Parameter] public IReadOnlyList<DateTimeOffset> Alarms { get; set; } = [];
+
+    /// <summary>暫停的期間，畫成底色</summary>
+    [Parameter] public IReadOnlyList<(DateTimeOffset From, DateTimeOffset To)> Pauses { get; set; } = [];
+
+    private readonly CancellationTokenSource _closed = new();
+    private (Guid, DateTimeOffset, DateTimeOffset)? _loaded;
+    private int _version;
+    private IReadOnlyList<TelemetryMetric> _metrics = [];
+    private TelemetrySeries? _series;
+    private string? _metricKey, _error;
+    private int _window; // 0 為最後一段
+    private bool _showTable;
+
+    // 目前圖上的範圍，和 _series 同時更新
+    private DateTimeOffset _from, _to;
+    private double _low, _high;
+    private IReadOnlyList<double> _ticks = [];
+    private string _line = "", _band = "", _data = "";
+
+    private int WindowCount => Math.Max(1, (int)Math.Ceiling((To - From) / ITelemetryQuery.MaxRange));
+    private DateTimeOffset WindowTo => To - _window * ITelemetryQuery.MaxRange;
+    private DateTimeOffset WindowFrom => WindowTo - ITelemetryQuery.MaxRange is var from && from > From ? from : From;
+    private IEnumerable<DateTimeOffset> VisibleAlarms => Alarms.Where(a => a >= _from && a <= _to);
+    private IEnumerable<(DateTimeOffset From, DateTimeOffset To)> VisiblePauses => Pauses.Where(p => p.To > _from && p.From < _to);
+
+    private string Summary => $"{_series!.Metric.Label}趨勢，{Clock(_from)} 到 {Clock(_to)}，" +
+        $"最小 {Number(_series.Points.Min(p => p.Min))}，最大 {Number(_series.Points.Max(p => p.Max))} {_series.Metric.Unit}";
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (!Telemetry.Enabled || _loaded == (SourceId, From, To)) return Task.CompletedTask;
+        if (_loaded?.Item1 != SourceId) (_series, _metrics, _metricKey, _window) = (null, [], null, 0);
+        _loaded = (SourceId, From, To);
+        _window = Math.Min(_window, WindowCount - 1);
+        return Load();
+    }
+
+    private Task SelectMetric(string? key)
+    {
+        _metricKey = key;
+        return Load();
+    }
+
+    private Task MoveWindow(int step)
+    {
+        _window += step;
+        return Load();
+    }
+
+    /// <summary>讀取期間條件又改變時，只採用最後一次的結果；更新時保留原本的圖，避免閃爍</summary>
+    private async Task Load()
+    {
+        var version = ++_version;
+        var (from, to, source) = (WindowFrom, WindowTo, SourceId);
+        if (to <= from) to = from.AddSeconds(1);
+        try
+        {
+            var metrics = await Telemetry.ListMetricsAsync(source, from, to, _closed.Token);
+            if (version != _version) return;
+            // 這一段沒有資料時保留原本選的數值，切回其他段才不會跑掉
+            var metric = metrics.FirstOrDefault(m => m.Key == _metricKey) ?? TelemetryMetric.Find(_metricKey) ?? metrics.FirstOrDefault();
+            var series = metric is null
+                ? new TelemetrySeries(new("", "", ""), 1, [])
+                : await Telemetry.GetSeriesAsync(source, metric, from, to, _closed.Token);
+            if (version != _version) return;
+
+            if (metric is not null) _metricKey = metric.Key;
+            _metrics = metric is null || metrics.Contains(metric) ? metrics : [metric, .. metrics];
+            (_series, _from, _to, _error) = (series, from, to, null);
+            Draw();
+        }
+        catch (OperationCanceledException) when (_closed.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "[Telemetry] 讀取設備 {Id} 的數據失敗", source);
+            if (version == _version) _error = "無法讀取設備數據，請確認 InfluxDB 是否正常";
+        }
+    }
+
+    private void Draw()
+    {
+        var points = _series!.Points;
+        if (points.Count == 0) return;
+        SetScale(points.Min(p => p.Min), points.Max(p => p.Max));
+
+        // 間隔明顯大於平常代表中間沒有資料，線要斷開
+        var gaps = points.Zip(points.Skip(1), (a, b) => (b.Time - a.Time).TotalSeconds).Order().ToList();
+        var maxGap = gaps.Count == 0 ? 0 : gaps[gaps.Count / 2] * 2.5;
+
+        StringBuilder line = new(), band = new(), data = new();
+        for (var i = 0; i < points.Count;)
+        {
+            var end = i + 1;
+            while (end < points.Count && (points[end].Time - points[end - 1].Time).TotalSeconds <= maxGap) end++;
+            var part = points.Skip(i).Take(end - i).ToList();
+
+            line.Append('M').AppendJoin('L', part.Select(p => $"{F(X(p.Time))} {F(Y(p.Average))}"));
+            if (part.Count == 1) line.Append("h0"); // 只有一點時畫出圓點
+            band.Append('M').AppendJoin('L', part.Select(p => $"{F(X(p.Time))} {F(Y(p.Max))}"))
+                .Append('L').AppendJoin('L', part.AsEnumerable().Reverse().Select(p => $"{F(X(p.Time))} {F(Y(p.Min))}")).Append('Z');
+            i = end;
+        }
+        data.AppendJoin(';', points.Select(p => string.Create(CultureInfo.InvariantCulture,
+            $"{p.Time.ToUnixTimeMilliseconds()},{p.Average:0.###},{p.Min:0.###},{p.Max:0.###}")));
+        (_line, _band, _data) = (line.ToString(), band.ToString(), data.ToString());
+    }
+
+    /// <summary>縱軸的上下限取整齊的刻度</summary>
+    private void SetScale(double min, double max)
+    {
+        if (max - min < 1e-9) (min, max) = (min - 1, max + 1);
+        var raw = (max - min) / 3;
+        var unit = Math.Pow(10, Math.Floor(Math.Log10(raw)));
+        var step = new[] { 1, 2, 5, 10 }.First(m => m * unit >= raw * 0.999) * unit;
+        (_low, _high) = (Math.Floor(min / step) * step, Math.Ceiling(max / step) * step);
+        _ticks = [.. Enumerable.Range(0, (int)Math.Round((_high - _low) / step) + 1).Select(i => _low + i * step)];
+    }
+
+    private double X(DateTimeOffset at) => Width * Math.Clamp((at - _from) / (_to - _from), 0, 1);
+    private double Y(double value) => Height * (1 - (value - _low) / (_high - _low));
+
+    private string Clock(DateTimeOffset at) =>
+        at.ToLocalTime().ToString(_to - _from > TimeSpan.FromHours(20) ? "MM/dd HH:mm" : "HH:mm:ss");
+
+    private static string Date(DateTimeOffset at) => at.ToLocalTime().ToString("MM/dd HH:mm");
+    private static string Number(double value) => value.ToString("#,0.###");
+    private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    public void Dispose()
+    {
+        _closed.Cancel();
+        _closed.Dispose();
+    }
+}

@@ -1,0 +1,74 @@
+@page "/telemetry"
+@inject DeviceManager Devices
+@inject EnergyMeterManager Meters
+@inject PlcManager Plcs
+@inject TimeProvider Clock
+
+<PageTitle>設備數據 - DeviceSimulator</PageTitle>
+
+<div class="container">
+
+<header class="page-header">
+    <div>
+        <h1>設備數據</h1>
+        <p class="muted">每次發送時記錄的數值，保留 30 天。</p>
+    </div>
+</header>
+
+@if (_sources.Count == 0)
+{
+    <section class="card"><p class="muted">還沒有設備，新增後開啟發送就會開始記錄。</p></section>
+}
+else
+{
+    <div class="toolbar">
+        <div class="toolbar-filters">
+            <select aria-label="時間範圍" @bind="_hours" @bind:after="Apply">
+                <option value="1">1 小時</option>
+                <option value="6">6 小時</option>
+                <option value="24">24 小時</option>
+                <option value="72">72 小時</option>
+            </select>
+            <label class="date-filter">結束時間 <input type="datetime-local" @bind="_end" @bind:after="Apply" /></label>
+            <select aria-label="設備" @bind="_sourceId" @bind:after="Apply">
+                @foreach (var s in _sources) { <option value="@s.Id">@s.Kind · @s.Name</option> }
+            </select>
+            <button class="ghost" @onclick="ShowLatest">@(_end is null ? "重新整理" : "回到現在")</button>
+        </div>
+    </div>
+    <section class="card">
+        <TelemetryChart SourceId="_sourceId" From="_to.AddHours(-_hours)" To="_to" />
+    </section>
+}
+
+</div>
+
+@code {
+    private IReadOnlyList<(Guid Id, string Kind, string Name)> _sources = [];
+    private Guid _sourceId;
+    private int _hours = 1;
+    private DateTime? _end; // null 代表現在
+    private DateTimeOffset _to;
+
+    protected override void OnInitialized()
+    {
+        _sources =
+        [
+            .. Devices.GetAll().Select(d => (d.Id, "ITRI", d.Name)),
+            .. Meters.GetAll().Select(m => (m.Id, "電流環", m.Settings.Name)),
+            .. Plcs.GetAll().Select(p => (p.Id, p.CncState is null ? "PLC" : "CNC", p.Settings.Name))
+        ];
+        if (_sources.Count > 0) _sourceId = _sources[0].Id;
+        Apply();
+    }
+
+    private void Apply() => _to = _end is { Year: > 2000 and < 9999 } end
+        ? new DateTimeOffset(DateTime.SpecifyKind(end, DateTimeKind.Local))
+        : Clock.GetUtcNow();
+
+    private void ShowLatest()
+    {
+        _end = null;
+        Apply();
+    }
+}

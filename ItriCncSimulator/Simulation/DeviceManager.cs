@@ -35,6 +35,26 @@ public sealed record ItriPublishJob(Guid SourceId, Guid BrokerId, string Name, s
     /// <summary>一台設備每次發送 11 個 Topic（IsConnected + 10 個 controller 欄位）</summary>
     public override IEnumerable<(string Topic, object Payload)> GetMessages() =>
         TopicMessageBuilder.BuildItriCncMessages(Name, Data, TopicPrefix);
+
+    public override IEnumerable<TelemetryRow> GetTelemetry()
+    {
+        var c = Data.Controller;
+        return
+        [
+            new(TelemetryTables.Itri, Name, new Dictionary<string, object>
+            {
+                ["is_connected"] = Data.IsConnected,
+                ["operating_mode"] = (long)c.OperatingMode,
+                ["operating_status"] = (long)c.OperatingStatus,
+                ["alarm_status"] = c.AlarmStatus,
+                ["part_count"] = (long)c.PartCount,
+                ["runtime_seconds"] = c.Runtime.TotalSeconds,
+                ["operation_seconds"] = c.OperationTime.TotalSeconds,
+                ["cycle_seconds"] = c.CycleTime.TotalSeconds,
+                ["program"] = c.Program
+            })
+        ];
+    }
 }
 
 /// <summary>

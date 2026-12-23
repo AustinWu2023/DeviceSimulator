@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Rewrite;
 using System.Text.Json.Serialization;
 using DeviceSimulator.Persistence;
+using DeviceSimulator.Telemetry;
 using EnergyMeterSimulator;
 using FastEndpoints;
 using FastEndpoints.Swagger;
@@ -20,6 +21,9 @@ builder.Services.AddSimulatorPersistence(builder.Configuration);
 
 // 共用的 MQTT 連線管理
 builder.Services.AddMqttBrokerManagement(builder.Configuration);
+
+// 設備數據（選用，沒有設定 InfluxDB 時不記錄）。必須在模擬模組之前註冊，關閉時才能寫完最後的資料
+builder.Services.AddDeviceTelemetry(builder.Configuration);
 
 // 模擬模組：新增模組時在這裡註冊
 builder.Services.AddItriCncSimulator(builder.Configuration);

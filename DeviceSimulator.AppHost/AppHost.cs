@@ -64,6 +64,26 @@ else
         .WaitFor(mqtt);
 }
 
+// 設備數據是選用功能：有設定才列出，沒設定時網站不記錄，也不會自動啟動容器
+var influxUrl = settings["Telemetry:Influx:Url"];
+if (!string.IsNullOrWhiteSpace(influxUrl))
+{
+    var influxToken = settings["Telemetry:Influx:Token"];
+    builder.Services.AddHealthChecks().AddAsyncCheck("influxdb-connection", async cancellationToken =>
+    {
+        // 查詢資料庫清單，連線與 token 都正確才算正常
+        using var http = new HttpClient();
+        if (!string.IsNullOrEmpty(influxToken)) http.DefaultRequestHeaders.Authorization = new("Bearer", influxToken);
+        using var response = await http.GetAsync($"{influxUrl.TrimEnd('/')}/api/v3/configure/database?format=json", cancellationToken);
+        return response.IsSuccessStatusCode
+            ? HealthCheckResult.Healthy()
+            : HealthCheckResult.Unhealthy($"InfluxDB 回應 {(int)response.StatusCode}");
+    }, timeout: TimeSpan.FromSeconds(5));
+    // 不用等待：InfluxDB 停止時模擬與發送不受影響
+    builder.AddExternalService("influxdb", influxUrl.TrimEnd('/') + "/").WithHealthCheck("influxdb-connection");
+    web.WithEnvironment("Telemetry__Influx__Url", influxUrl).WithEnvironment("Telemetry__Influx__Token", influxToken ?? "");
+}
+
 // 兩種情況都是免帳密的本機 Broker，一併覆寫 shell 或 user secrets 中的帳密
 web.WithEnvironment("MQTT__USERNAME", "")
     .WithEnvironment("MQTT__PASSWORD", "")
