@@ -12,8 +12,11 @@ public sealed class PlcValidationException(string message) : ArgumentException(m
 /// <param name="Category">類別，新增後不可變更</param>
 public sealed record PlcSettings(string Name, string TopicPrefix, Guid BrokerId, int IntervalMs, IReadOnlyList<PlcTag> Tags,
     PlcCategory Category = PlcCategory.Generic)
+    : ISourceSettings<PlcSettings>
 {
     public string Topic => TopicPath.Join(TopicPrefix, Name);
+
+    public PlcSettings WithName(string name) => this with { Name = name };
 
     /// <summary>是否為 CNC 類別，畫面依此分成 CNC 與 PLC 頁籤</summary>
     public bool IsCnc => CncProfile.Of(Category) is not null;
@@ -33,7 +36,7 @@ public sealed record PlcSettings(string Name, string TopicPrefix, Guid BrokerId,
 /// CNC 類別的加工循環在 <see cref="CncMachine"/>。
 /// 不是執行緒安全的，由 <see cref="PlcManager"/> 負責加鎖。
 /// </summary>
-public sealed class Plc
+public sealed class Plc : ISource<PlcSettings, PlcPayload>
 {
     public const int MaxNameLength = 100;
     public const int MaxTags = 200;

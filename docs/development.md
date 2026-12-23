@@ -171,7 +171,7 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 
 ## 修改時的注意事項
 
-- **設備行為**（狀態、PartCount、發送內容）改在 `Device`，並補上對應的單元測試；`DeviceManager` 只處理鎖、存檔與跨設備規則。
+- **設備行為**（狀態、PartCount、發送內容）改在 `Device`，並補上對應的單元測試；`DeviceManager` 只處理存檔與對外的操作，鎖與跨設備規則在共用的 `SourceManager`，修改會影響所有模組。
 - **MQTT 連線的設定規則**改在 `Broker`；`MqttBrokerManager` 只處理鎖、存檔、實際連線與跨連線規則。
 - **新增警報種類**：CNC 修改 `PlcSimulator/Simulation/CncProfile.cs` 的 `Alarms`，畫面會自動列出，並更新 [api.md](api.md)；ITRI 修改 `ItriCncSimulator/Models/AlarmType.cs` 的 `All`，並更新 `DeviceContracts.cs` 的欄位說明與 [api.md](api.md)。
 - **新增 ITRI 的 MQTT 欄位**：修改 `ItriCncSimulator/Models/ITRI/Controller.cs`、`Device.BuildPayload` 與 `TopicMessageBuilder`，並更新 [api.md](api.md) 的訊息格式。

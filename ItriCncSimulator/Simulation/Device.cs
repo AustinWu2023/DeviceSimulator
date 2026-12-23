@@ -13,7 +13,7 @@ public sealed class DeviceValidationException(string message) : ArgumentExceptio
 /// 不是執行緒安全的，由 <see cref="DeviceManager"/> 負責加鎖；
 /// 需要比對其他設備的規則（同一個 MQTT 連線內 Topic 不可重複）也由 DeviceManager 檢查。
 /// </summary>
-public sealed class Device
+public sealed class Device : ISource<DeviceSettings, ItriCnc>
 {
     public const int MaxNameLength = 100;
 

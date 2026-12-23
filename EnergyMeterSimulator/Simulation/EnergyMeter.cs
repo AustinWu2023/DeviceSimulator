@@ -21,8 +21,11 @@ public sealed record EnergyMeterSettings(
     double RunningCurrent,
     double StandbyCurrent,
     bool Reversed)
+    : ISourceSettings<EnergyMeterSettings>
 {
     public string Topic => TopicPath.Join(TopicPrefix, Name);
+
+    public EnergyMeterSettings WithName(string name) => this with { Name = name };
 
     /// <summary>名稱去除前後空白，前綴去除前後空白與斜線</summary>
     public EnergyMeterSettings Normalized() =>
@@ -37,7 +40,7 @@ public readonly record struct CurrentSample(DateTimeOffset At, double Amps, doub
 /// 累計用電量 = 功率對時間的累加，所以下游用差值算出的用電會與功率一致。
 /// 不是執行緒安全的，由 <see cref="EnergyMeterManager"/> 負責加鎖。
 /// </summary>
-public sealed class EnergyMeter
+public sealed class EnergyMeter : ISource<EnergyMeterSettings, FinderPayload>
 {
     public const int MaxNameLength = 100;
     public const double MinVoltage = 100;
