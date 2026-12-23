@@ -4,11 +4,11 @@
 
 一個 ASP.NET Core（.NET 10）行程同時提供 Web UI、REST API 與背景發送。啟動專案是 `SimulatorWeb`，各模擬模組是類別庫，彼此不相依，共用 `MqttBrokerManagement` 的 MQTT 連線（新增或移除模組見 [modules.md](modules.md)）：
 
-![整體架構：使用者透過 SimulatorWeb 管理 ITRI 設備、電流環、PLC 與 MQTT 連線；三個 Worker 向各自的 Manager 取出到期的資料，交給共用的 MqttBrokerManager 發送到 MQTT Broker；設備、電流環、PLC 與連線各自存在 PostgreSQL 的資料表，ITRI 設備與 CNC 另有生產紀錄；三個 Worker 也會把每次發送的數值交給 TelemetryWriter 寫入 InfluxDB 3（選用）](images/architecture.png)
+![整體架構：使用者透過 SimulatorWeb 管理 ITRI 設備、電流環、PLC 與 MQTT 連線；三個 Worker 向各自的 Manager 取出到期的資料，交給共用的 MqttBrokerManager 發送到 MQTT Broker；設備、電流環、PLC 與連線各自存在 PostgreSQL 的資料表，ITRI 設備與 CNC 另有生產紀錄；三個 Worker 也會把每次發送的數值交給 TelemetryWriter 寫入 InfluxDB 3（選用）；SimulatorWeb 的 AI 助理會向本機的 Ollama 提問（選用）](images/architecture.png)
 
 本機開發可以用 Aspire（`DeviceSimulator.AppHost`）啟動網站，並視需要一併啟動 PostgreSQL 與 MQTT Broker，做法見 [development.md](development.md#使用-aspire-執行建議)。它只負責啟動，不影響上圖的架構，部署時也不會用到。
 
-存檔由 `DeviceSimulator.Persistence` 統一處理，資料表說明見 [database-design.md](database-design.md)。每次發送的數值可以另外存進 InfluxDB 3（選用），設計見 [production-history-design.md](production-history-design.md#第二階段設備數據)。圖的更新方式見 [development.md](development.md#更新架構圖)。
+存檔由 `DeviceSimulator.Persistence` 統一處理，資料表說明見 [database-design.md](database-design.md)。每次發送的數值可以另外存進 InfluxDB 3（選用），設計見 [production-history-design.md](production-history-design.md#第二階段設備數據)。AI 助理也是選用功能，只在本機使用，設計見 [ai-assistant-design.md](ai-assistant-design.md)。圖的更新方式見 [development.md](development.md#更新架構圖)。
 
 > 電流環在程式內部稱為 `EnergyMeter`（電表），避免和英文的 current loop（4–20mA 訊號迴路）混淆。頁面、戰情看板頁籤與 API 的網址為 `power-analyzers`，舊的 `current-loops` 網址仍可使用；API 欄位與設定名稱沿用既有的 `CurrentLoop`，不影響既有的呼叫端。
 

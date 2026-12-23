@@ -29,13 +29,27 @@
       "id": "web",
       "type": "frontend",
       "label": "SimulatorWeb",
-      "sublabel": "畫面 / REST API",
+      "sublabel": "畫面 / API / AI 助理",
       "pos": [
         420,
         160
       ],
       "size": [
         160,
+        64
+      ]
+    },
+    {
+      "id": "ollama",
+      "type": "external",
+      "label": "Ollama",
+      "sublabel": "本機 AI 模型（選用）",
+      "pos": [
+        700,
+        40
+      ],
+      "size": [
+        170,
         64
       ]
     },
@@ -257,6 +271,14 @@
       "from": "web",
       "to": "bm",
       "label": "連線管理"
+    },
+    {
+      "id": "web-ollama",
+      "from": "web",
+      "to": "ollama",
+      "label": "提問",
+      "fromSide": "right",
+      "toSide": "bottom"
     },
     {
       "id": "web-pm",
