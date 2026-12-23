@@ -1,0 +1,171 @@
+@* AI 助理的右側面板。對話存在 AssistantSession，這裡只負責顯示。
+   回答由模型產生，一律以純文字輸出，不可使用 MarkupString *@
+@implements IDisposable
+@inject AssistantSession Session
+@inject AssistantTools Tools
+@inject TimeProvider Clock
+@inject IJSRuntime JS
+
+@if (Session.Open)
+{
+    <aside class="assistant-panel" aria-label="AI 助理" @onkeydown="OnKeyDown">
+        <header class="assistant-header">
+            <h2><span aria-hidden="true">✦</span> AI 助理</h2>
+            <span class="assistant-tag">只能查詢</span>
+            @if (Session.Exchanges.Count > 0)
+            {
+                <button type="button" class="assistant-link" @onclick="Session.Clear">清除對話</button>
+            }
+            <button type="button" class="assistant-close" aria-label="關閉 AI 助理" @onclick="CloseAsync">✕</button>
+        </header>
+
+        <div class="assistant-messages" @ref="_messages" role="log">
+            @if (Session.Exchanges.Count == 0)
+            {
+                <p>可以問我@(string.Join("、", _tools.Select(t => t.Label)))。</p>
+                <div class="assistant-examples">
+                    @foreach (var example in _tools.Select(t => t.Example).OfType<string>())
+                    {
+                        <button type="button" @key="example" @onclick="() => AskAsync(example)">@example</button>
+                    }
+                </div>
+            }
+            @foreach (var e in Session.Exchanges)
+            {
+                <div class="assistant-exchange" @key="e">
+                    <p class="assistant-question">@e.Question</p>
+                    @foreach (var block in AnswerFormat.Parse(e.Answer))
+                    {
+                        @if (block.ListTag == "ul")
+                        {
+                            <ul>@foreach (var line in block.Lines) { <li>@Line(line)</li> }</ul>
+                        }
+                        else if (block.ListTag == "ol")
+                        {
+                            <ol>@foreach (var line in block.Lines) { <li>@Line(line)</li> }</ol>
+                        }
+                        else
+                        {
+                            <p class="assistant-answer">@foreach (var line in block.Lines) { @Line(line)<br /> }</p>
+                        }
+                    }
+                    @if (e.Running && e.Answer.Length == 0)
+                    {
+                        <p class="assistant-status"><span class="assistant-dots" aria-hidden="true"><i></i><i></i><i></i></span> @e.Status</p>
+                    }
+                    @if (e.Stopped)
+                    {
+                        <p class="muted small">已停止</p>
+                    }
+                    @if (e.Error is { } error)
+                    {
+                        <p class="assistant-error" role="alert">@error</p>
+                    }
+                    @if (e.Completed && !e.Queried)
+                    {
+                        <p class="assistant-unsourced">這個回答沒有查詢資料</p>
+                    }
+                    @foreach (var source in e.Sources)
+                    {
+                        <details class="assistant-source" @key="source">
+                            <summary>資料來源：@source.Data.Title · @source.Data.Scope · @source.Data.Total 筆 · @Time(source.At)</summary>
+                            @if (source.Data.Summary.Length > 0)
+                            {
+                                <p>@source.Data.Summary</p>
+                            }
+                            @if (source.Data.Rows.Count > 0)
+                            {
+                                <div class="assistant-table">
+                                    <table>
+                                        <thead><tr>@foreach (var column in source.Data.Columns) { <th>@column</th> }</tr></thead>
+                                        <tbody>
+                                            @foreach (var row in source.Data.Rows)
+                                            {
+                                                <tr>@foreach (var cell in row) { <td>@cell</td> }</tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                                @if (source.Data.Total > source.Data.Rows.Count)
+                                {
+                                    <p>只列出前 @source.Data.Rows.Count 筆</p>
+                                }
+                            }
+                        </details>
+                    }
+                </div>
+            }
+        </div>
+
+        <form class="assistant-form" @onsubmit="() => AskAsync(_question)">
+            <input @ref="_input" @bind="_question" maxlength="@PromptGuard.MaxQuestionLength" autocomplete="off" aria-label="問題"
+                   disabled="@Session.Running" placeholder="@(Session.Running ? "回答完成後可以繼續提問" : "輸入問題，例：現在有幾台在生產？")" />
+            @if (Session.Running)
+            {
+                <button type="button" @onclick="Session.Stop">停止</button>
+            }
+            else
+            {
+                <button type="submit" class="primary">送出</button>
+            }
+            <small>AI 的回答可能有誤，重要數字請核對資料來源。</small>
+        </form>
+    </aside>
+}
+
+@code {
+    [Parameter, EditorRequired] public ClaimsPrincipal User { get; set; } = default!;
+
+    private IReadOnlyList<AssistantTool> _tools = [];
+    private ElementReference _messages, _input;
+    private string _question = "";
+    private bool _wasOpen, _wasRunning;
+
+    protected override void OnInitialized() => Session.Changed += OnChanged;
+
+    protected override async Task OnParametersSetAsync() => _tools = await Tools.AllowedAsync(User);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var (opened, started, finished) = (Session.Open && !_wasOpen, Session.Running && !_wasRunning, !Session.Running && _wasRunning);
+        (_wasOpen, _wasRunning) = (Session.Open, Session.Running);
+        if (!Session.Open) return;
+        try
+        {
+            // 往上捲動看舊內容時不要拉回底部
+            await JS.InvokeVoidAsync("mockcnc.scrollToEnd", _messages, opened || started);
+            if (opened || finished) await _input.FocusAsync(preventScroll: true);
+        }
+        catch (JSException)
+        {
+            // 面板剛好在這時關閉
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    private async Task AskAsync(string question)
+    {
+        if (string.IsNullOrWhiteSpace(question) || Session.Running) return;
+        _question = "";
+        await Session.AskAsync(User, question);
+    }
+
+    private async Task CloseAsync()
+    {
+        Session.Toggle();
+        await JS.InvokeVoidAsync("mockcnc.focus", "assistant-toggle");
+    }
+
+    private Task OnKeyDown(KeyboardEventArgs e) => e.Key == "Escape" ? CloseAsync() : Task.CompletedTask;
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    private string Time(DateTimeOffset at) => TimeZoneInfo.ConvertTime(at, Clock.LocalTimeZone).ToString("HH:mm:ss");
+
+    private static RenderFragment Line(IReadOnlyList<AnswerSpan> spans) =>
+        @<text>@foreach (var span in spans) { if (span.Bold) { <strong>@span.Text</strong> } else { @span.Text } }</text>;
+
+    public void Dispose() => Session.Changed -= OnChanged;
+}

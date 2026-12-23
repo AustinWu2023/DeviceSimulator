@@ -8,6 +8,7 @@ using FastEndpoints.Swagger;
 using ItriCncSimulator;
 using Microsoft.AspNetCore.Authentication;
 using SimulatorWeb.Accounts;
+using SimulatorWeb.Assistant;
 using SimulatorWeb.Components;
 using MqttBrokerManagement;
 using PlcSimulator;
@@ -39,6 +40,9 @@ builder.Services.AddScoped<SimulatorWeb.Components.Shared.ToastService>();
 
 // 登入與角色權限
 builder.Services.AddAccountAuthentication();
+
+// AI 助理（選用，沒有設定 Ollama 時不啟用）
+builder.Services.AddAssistant(builder.Configuration);
 
 // REST API（FastEndpoints）+ Swagger 文件
 builder.Services.AddFastEndpoints()

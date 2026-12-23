@@ -68,17 +68,30 @@ internal sealed class ProductionRunStore(IDbContextFactory<SimulatorDbContext> f
     public async Task<ProductionRunPage> ListAsync(ProductionRunFilter filter, CancellationToken ct = default)
     {
         await using var db = await factory.CreateDbContextAsync(ct);
+        var query = Filter(db, filter);
+        var total = await query.CountAsync(ct);
+        var runs = await query.OrderByDescending(r => r.StartedAt).ThenBy(r => r.Id)
+            .Skip((filter.Page - 1) * filter.PageSize).Take(filter.PageSize).ToListAsync(ct);
+        return new([.. runs.Select(r => r.ToDefinition())], total);
+    }
+
+    public async Task<IReadOnlyList<ProductionSummary>> SummarizeAsync(ProductionRunFilter filter, CancellationToken ct = default)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct);
+        return await Filter(db, filter).GroupBy(r => r.SourceId).Select(g => new ProductionSummary(
+            g.Key, g.OrderByDescending(r => r.StartedAt).Select(r => r.SourceName).First(), g.Count(),
+            g.Sum(r => r.PartCount), g.Sum(r => r.ActiveSeconds), g.Sum(r => r.PausedSeconds), g.Sum(r => r.AlarmCount))).ToListAsync(ct);
+    }
+
+    private static IQueryable<ProductionRunEntity> Filter(SimulatorDbContext db, ProductionRunFilter filter)
+    {
         var query = db.ProductionRuns.AsNoTracking();
         if (filter.SourceId is { } sourceId) query = query.Where(r => r.SourceId == sourceId);
         if (filter.SourceType is { } type) query = query.Where(r => r.SourceType == type);
         if (filter.Status is { } status) query = query.Where(r => r.Status == status);
         if (filter.From?.ToUniversalTime() is { } from) query = query.Where(r => r.StartedAt >= from);
         if (filter.To?.ToUniversalTime() is { } to) query = query.Where(r => r.StartedAt < to);
-
-        var total = await query.CountAsync(ct);
-        var runs = await query.OrderByDescending(r => r.StartedAt).ThenBy(r => r.Id)
-            .Skip((filter.Page - 1) * filter.PageSize).Take(filter.PageSize).ToListAsync(ct);
-        return new([.. runs.Select(r => r.ToDefinition())], total);
+        return query;
     }
 
     public async Task<ProductionRunDefinition?> GetAsync(Guid id, CancellationToken ct = default)

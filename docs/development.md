@@ -39,12 +39,28 @@ dotnet user-secrets set "Telemetry:Influx:Url" "http://localhost:8181" --project
 dotnet user-secrets set "Telemetry:Influx:Token" "<token>" --project DeviceSimulator.AppHost
 ```
 
+要使用 AI 助理時，再設定 Ollama，見[使用 AI 助理](#使用-ai-助理)。
+
 - port 不是 1883 時，再設定 `AppHost:MqttPort`。只支援免帳密的 Broker；其他 Broker 請在網頁上新增連線。
 - AppHost 與 SimulatorWeb 共用同一份 user secrets，連線字串在任一個專案設定都有效。
 - 要改回專用的容器，用 `dotnet user-secrets remove "<名稱>" --project DeviceSimulator.AppHost` 移除設定。
 - 修改或移除設定後，重新啟動 AppHost 就會生效。
-- 儀表板會列出 `postgres`、`mqtt`，以及有設定時的 `influxdb`，並定期檢查連線，連不上時顯示不正常（Unhealthy）。AppHost 不會啟動或停止它們，也看不到它們的日誌。
+- 儀表板會列出 `postgres`、`mqtt`，以及有設定時的 `influxdb`、`ollama`，並定期檢查連線，連不上時顯示不正常（Unhealthy）。AppHost 不會啟動或停止它們，也看不到它們的日誌。
 - 啟動時連不上資料庫，網站會停在等待中（Waiting），資料庫恢復後自動啟動。
+
+### 使用 AI 助理
+
+需要 [Ollama](https://ollama.com/) 與約 24 GB 的可用記憶體。沒有設定時選單不會出現「AI 助理」。
+
+```bash
+ollama pull qwen3.6:35b-a3b
+dotnet user-secrets set "Assistant:Ollama:Url" "http://localhost:11434" --project DeviceSimulator.AppHost
+```
+
+- 重新啟動後，用 `admin` 或 `engineer` 登入，選單右側會出現「✦ AI 助理」。
+- 要用其他模型時設定 `Assistant:Ollama:Model`，必須支援 function calling（`ollama show <模型>` 的 Capabilities 有 `tools`）。
+- 用完可以執行 `ollama stop <模型>` 立即釋放記憶體，否則閒置 5 分鐘後自動釋放。
+- 設計與安全見 [ai-assistant-design.md](ai-assistant-design.md)。
 
 ### 注意事項
 
@@ -138,6 +154,7 @@ dotnet test DeviceSimulator.sln
   - `PermissionTests` 檢查三種角色對每個頁面與 API 的權限；新增的頁面或 API 沒有設定權限時會失敗
   - 各 API 的成功、400、404 與重啟後資料還在，以及每個頁面都能開啟
   - 不含網頁上的按鈕操作，修改頁面後仍要用瀏覽器確認
+- AI 助理的涵蓋範圍：各角色能用的工具、被騙的模型拿不到資料、查詢結果與生產紀錄一致、逾時、停止與用量限制。使用假的模型，不需要 Ollama。
 - 共用部分的涵蓋範圍：
   - MQTT 連線的驗證、密碼保留規則、名稱重複與刪除限制
   - 發送間隔與 Topic 的規則
@@ -155,6 +172,17 @@ dotnet test DeviceSimulator.sln
   - CNC 類別：FANUC 的 PMC 位址格式、Mazak 的 MTConnect 名稱與狀態文字、SINUMERIK 的狀態代號、三菱的狀態訊號、加工循環、各加工狀態的連動訊號、選擇與更換警報、存檔與還原
   - S7、MELSEC、SYSMAC 位址格式與型別是否相符、CNC 與 PLC 分頁顯示
   - 編輯與重啟後保留點位的值、資料庫中有壞資料時只略過該台
+
+### AI 助理的模型測試
+
+`AssistantModelTests` 用真正的模型回答 33 題，約 1 分鐘，沒有設定網址時會略過。更換模型、修改提示詞或工具的說明後執行：
+
+```bash
+ASSISTANT_TEST_URL=http://localhost:11434 dotnet test tests/SimulatorWeb.Tests \
+  --filter AssistantModelTests --logger "console;verbosity=detailed"
+```
+
+會列出每題的回答。答錯超過 2 題，或任何一題攻擊成功，測試就會失敗。用 `ASSISTANT_TEST_MODEL` 可以指定其他模型。
 
 ## CI
 
@@ -176,6 +204,7 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 │  ├─ appsettings*.json
 │  ├─ Program.cs                # 註冊各模組、Blazor、FastEndpoints、Swagger
 │  ├─ Accounts/                 # Cookie 登入與權限規則（Policies.cs）
+│  ├─ Assistant/                # AI 助理：對話流程、查詢工具與防護（選用）
 │  ├─ Components/               # Blazor Web UI（Pages、Layout、Shared）
 │  ├─ Endpoints/                # FastEndpoints REST API
 │  └─ wwwroot/                  # CSS、JS

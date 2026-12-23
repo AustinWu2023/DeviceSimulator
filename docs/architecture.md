@@ -29,6 +29,7 @@
 | Telemetry | `DeviceSimulator.Telemetry/` | 設備數據（選用）：`PublishWorker` 每次發送後把數值放進佇列，背景寫入 InfluxDB 3，並提供趨勢查詢。沒有設定時不記錄 |
 | `UserManager` | `DeviceSimulator.Persistence/Accounts/UserManager.cs` | 登入、鎖定、修改密碼與帳號管理。帳號的規則寫在 `UserEntity`（充血模型） |
 | 登入與權限 | `SimulatorWeb/Accounts/` | Cookie 登入的設定；`Policies.cs` 是權限規則，頁面、API 與選單共用。設計見 [authentication-design.md](authentication-design.md) |
+| AI 助理 | `SimulatorWeb/Assistant/` | 選用，只在本機使用：把問題交給 Ollama 的模型，由 `AssistantTools` 檢查權限後執行查詢，再整理成回答。只能查詢。設計見 [ai-assistant-design.md](ai-assistant-design.md) |
 | Web UI | `SimulatorWeb/Components/` | 戰情看板、MQTT 連線、ITRI CNC、CNC、PLC、電流環與上方選單的連線狀態每秒重新整理；生產紀錄每 10 秒，數據趨勢手動重新整理 |
 | REST API | `SimulatorWeb/Endpoints/` | FastEndpoints + Swagger，與 Web UI 共用同一個 DeviceManager / EnergyMeterManager / PlcManager，結果即時同步 |
 | `EnergyMeter` | `EnergyMeterSimulator/Simulation/EnergyMeter.cs` | 電流環實體（充血模型）：用電狀態、累計用電量、最近 5 分鐘的讀值、發送排程與設定驗證 |
@@ -274,6 +275,7 @@ flowchart TD
 - **異常關閉最多遺失約 30 秒的 PartCount、累計時間、累計用電量與 PLC 點位的變化**（正常關閉不會遺失）。
 - **設備數據只保留 30 天，一次最多查詢 72 小時**：30 天是建立資料庫時的設定，72 小時是配合 InfluxDB 3 免費版的查詢限制。只記錄有發送的資料，停止發送的期間沒有數據。
 - **InfluxDB 中斷時，等待寫入的數據只在記憶體**：最多 5 萬筆，超過會丟棄最舊的；恢復前重啟網站就會遺失。生產紀錄存在 PostgreSQL，不受影響。
+- **AI 助理的回答可能有誤**：數字由程式計算並附上資料來源，但模型仍可能選錯查詢或說錯。設備名稱等內容可以影響回答的文字，不會影響查得到的範圍。
 - **部分欄位不擬真**：ITRI 的 IsConnected 在發送期間固定為 true，生產中的 cycletime 每次發送都是隨機值，operationtime 依實際生產時間累加，不等於 cycletime 總和；待機 / 暫停時固定的 operatingmode 與 cycletime 不會存檔，重啟後會重新隨機一次。電流環的讀值是模型計算的，不是現場量測資料。
 - **QoS 0、不保留訊息（retain = false）**：Broker 或網路異常時訊息可能遺失，新訂閱者要等下一次發送才會收到資料。
 - 發送間隔最短 1 秒、最長 3600 秒；每台 ITRI 設備每次發送 11 則訊息、電流環與 PLC 各 1 則，設備數量很多時請留意 Broker 負載。

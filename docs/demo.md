@@ -21,6 +21,16 @@
 - 停止發送的設備、電流環、CNC 與 PLC 以虛線卡片與「⏻ 停止發送」標示。
 - ITRI 設備可依狀態篩選；有多個 MQTT 連線時，卡片上方可依連線（環境）篩選，登入後選單會顯示主機名稱，切換頁籤時保留選擇。右上角可切換色調（預設淺色）與全螢幕。
 
+## AI 助理
+
+![用 AI 助理查詢警報與昨天的產量](images/chat.gif)
+
+1. 按選單的「✦ AI 助理」，點範例問題或自己輸入。
+2. 可以接著問，例如「它昨天生產了幾件？」。
+3. 展開回答下方的「資料來源」，核對實際查到的資料。
+
+選用功能，需要設定 Ollama。權限的示範與設計見 [ai-assistant-design.md](ai-assistant-design.md)。
+
 ## Web UI 頁面
 
 上方選單分成設備、歷史與系統三組，只列出目前角色能使用的項目，寬度不足時收成右上角的選單按鈕。戰情看板不用登入，其他頁面要登入，各角色的權限見 [authentication-design.md](authentication-design.md#角色權限)。「MQTT 連線」會顯示目前有幾個斷線，在任何頁面都看得到。
@@ -35,6 +45,7 @@
 | 生產紀錄 | `/production-runs` | 查詢 ITRI 設備與 CNC 每次生產的時間、產量、暫停與警報，可依設備、狀態與日期篩選，點「經過」查看每個事件與趨勢圖 |
 | 數據趨勢 | `/telemetry` | 選擇設備、數值與時間範圍查看趨勢圖，一次最多 72 小時；需要設定 InfluxDB |
 | MQTT 連線 | `/mqtt-brokers` | 管理要發送的 MQTT Broker，查看連線狀態與錯誤原因 |
+| AI 助理 | 選單的「✦ AI 助理」，在任何頁面開啟 | 用對話查詢設備狀態、警報、MQTT 與歷史，範圍和自己的角色相同；需要設定 Ollama，見 [ai-assistant-design.md](ai-assistant-design.md) |
 | 帳號管理 | `/users` | 新增帳號、修改角色、重設密碼、停用與解除鎖定，只有管理員可以使用 |
 | 登入、修改密碼 | `/login`、`/change-password` | 選單右側的「登入」，或點自己的名稱 |
 | API 文件 | `/swagger` | REST API 的 Swagger 文件 |

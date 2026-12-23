@@ -1,10 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using DeviceSimulator.Telemetry;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using MqttBrokerManagement;
@@ -33,6 +35,11 @@ internal sealed class TestApp : WebApplicationFactory<Program>
     public ManualTime Time { get; }
     public bool SeedDemoData { get; init; }
 
+    /// <summary>AI 助理使用的假模型，null 代表不啟用</summary>
+    public IChatClient? Model { get; init; }
+
+    public ITelemetryQuery? Telemetry { get; init; }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("MQTT:Host", "127.0.0.1");
@@ -44,6 +51,7 @@ internal sealed class TestApp : WebApplicationFactory<Program>
         builder.UseSetting("Plc:IntervalMs", "5000");
         builder.UseSetting("ConnectionStrings:DeviceSimulator", _connectionString);
         builder.UseSetting("Telemetry:Influx:Url", ""); // 不可寫入開發者自己設定的 InfluxDB
+        builder.UseSetting("Assistant:Ollama:Url", Model is null ? "" : "http://127.0.0.1:1"); // 不可使用開發者自己的 Ollama
         builder.UseSetting("Database:SeedDemoData", SeedDemoData ? "true" : "false");
         builder.UseSetting("Storage:KeysDirectory", Path.Combine(_dataDirectory, "keys"));
         builder.UseSetting("Storage:BrokersFile", Path.Combine(_dataDirectory, "brokers.json"));
@@ -56,6 +64,8 @@ internal sealed class TestApp : WebApplicationFactory<Program>
         {
             foreach (var worker in services.Where(IsPublishWorker).ToList()) services.Remove(worker);
             services.AddSingleton<TimeProvider>(Time);
+            if (Model is not null) services.AddSingleton(Model);
+            if (Telemetry is not null) services.AddSingleton(Telemetry);
             services.Configure<PasswordHasherOptions>(o => o.IterationCount = 1); // 每個測試都要登入，不需要真正的強度
         });
     }
@@ -79,7 +89,7 @@ public abstract class ApiTest : IDisposable
     protected ApiTest()
     {
         DataDirectory = Directory.CreateTempSubdirectory("simulator-web-tests-").FullName;
-        _app = new TestApp(_connectionString, DataDirectory, _time);
+        _app = new TestApp(_connectionString, DataDirectory, _time) { Model = Model, Telemetry = Telemetry };
         Http = SignInAsync("admin", firstTime: true).GetAwaiter().GetResult();
     }
 
@@ -87,13 +97,19 @@ public abstract class ApiTest : IDisposable
     protected string DataDirectory { get; }
     protected HttpClient Http { get; private set; }
 
+    /// <summary>需要 AI 助理的測試覆寫成假模型。建構時就會讀取，必須用欄位初始值設定</summary>
+    protected virtual IChatClient? Model => null;
+
+    /// <summary>需要設備數據的測試覆寫，null 代表沒有設定 InfluxDB</summary>
+    protected virtual ITelemetryQuery? Telemetry => null;
+
     protected void Advance(double seconds) => _time.Advance(seconds);
 
     /// <summary>重新啟動網站，保留資料庫</summary>
     protected void Restart()
     {
         _app.Dispose();
-        _app = new TestApp(_connectionString, DataDirectory, _time);
+        _app = new TestApp(_connectionString, DataDirectory, _time) { Model = Model, Telemetry = Telemetry };
         Http = SignInAsync("admin").GetAwaiter().GetResult();
     }
 

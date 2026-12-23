@@ -16,6 +16,7 @@
 - **戰情看板**：ITRI 設備、CNC、PLC 與電流環的即時 KPI 與卡片，電流環有最近 5 分鐘的電流曲線，支援篩選、色調切換與全螢幕。
 - **生產紀錄**：自動記錄 ITRI 設備與 CNC 每次生產的時間、產量、暫停與警報，刪除設備後仍可查詢。
 - **設備數據**（選用）：把每次發送的數值存進 InfluxDB 3，保留 30 天，可查看趨勢圖。
+- **AI 助理**（選用，只在本機使用）：用對話查詢設備、產量與數據，查得到的範圍和自己的角色相同；使用本機的 Ollama 模型，資料不會送到外部。
 - **登入與權限**：管理員、設備工程師兩種帳號，戰情看板免登入。
 - **REST API**：FastEndpoints + Swagger，與 Web UI 即時同步。
 - 設備與連線設定存在 PostgreSQL，重啟後還原；第一次啟動會建立範例設備（預設不發送）。
@@ -68,6 +69,7 @@ make ENV=dev VERSION=0.0.1 up
 | 資料庫設計（ER Model、初始資料） | [docs/database-design.md](docs/database-design.md) |
 | 生產紀錄與設備數據的設計 | [docs/production-history-design.md](docs/production-history-design.md) |
 | 登入、角色權限與預設帳號 | [docs/authentication-design.md](docs/authentication-design.md) |
+| AI 助理的設計與安全 | [docs/ai-assistant-design.md](docs/ai-assistant-design.md) |
 | REST API 與 MQTT 訊息格式 | [docs/api.md](docs/api.md) |
 | 逐步部署指南（AI 與人工共用，跨作業系統） | [docs/deploy.md](docs/deploy.md) |
 | 部署、設定、操作與故障處理 | [docs/operations.md](docs/operations.md) |

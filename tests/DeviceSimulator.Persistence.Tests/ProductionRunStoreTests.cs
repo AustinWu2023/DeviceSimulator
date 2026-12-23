@@ -88,4 +88,19 @@ public sealed class ProductionRunStoreTests : DatabaseTest
         Assert.Equal(5, (await query.ListAsync(new(Page: 2, PageSize: 2))).Total);
         Assert.Equal(["B", "CNC-01"], (await query.ListSourcesAsync()).Select(s => s.Name)); // 改名後顯示最近的名稱
     }
+
+    [Fact]
+    public async Task Production_is_summed_per_device_within_the_filter()
+    {
+        var other = Guid.NewGuid();
+        NewRunStore().Save([Run(0), Run(10), Run(20), Run(5, other, name: "A"), Run(30, other, open: true, name: "B")]);
+        var query = NewQuery();
+
+        var all = await query.SummarizeAsync(new(PageSize: 1)); // 不受分頁影響
+        Assert.Equal(
+            [new(other, "B", 2, 14, 25, 6.5, 4), new(Source, "CNC-01", 3, 21, 37.5, 9.75, 6)],
+            all.OrderBy(s => s.SourceName, StringComparer.Ordinal));
+        Assert.Equal(1, Assert.Single(await query.SummarizeAsync(new(Source, From: T0.AddMinutes(10), To: T0.AddMinutes(20)))).Runs);
+        Assert.Empty(await query.SummarizeAsync(new(From: T0.AddDays(1))));
+    }
 }
