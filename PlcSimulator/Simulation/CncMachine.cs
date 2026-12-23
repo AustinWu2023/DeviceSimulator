@@ -1,3 +1,4 @@
+using MqttBrokerManagement;
 using PlcSimulator.Models;
 
 namespace PlcSimulator.Simulation;
@@ -27,6 +28,24 @@ public sealed class CncMachine(PlcCategory category)
     private CncAlarm? _alarm; // 只有警報狀態才有
 
     public CncState State { get; private set; } = CncState.Machining;
+
+    /// <summary>
+    /// 目前的生產狀況，用於生產紀錄：從開始加工到回到待機為一次生產。
+    /// 進給保持、警報與緊急停止都算暫停；PLC 切換為 STOP 時循環不會前進，也算暫停
+    /// </summary>
+    public ProductionStatus ProductionOf(bool plcRunning) => new(
+        InProgress: State != CncState.Idle,
+        Pause: State switch
+        {
+            CncState.FeedHold => ProductionPauseReason.FeedHold,
+            CncState.Alarm => ProductionPauseReason.Alarm,
+            CncState.EmergencyStop => ProductionPauseReason.EmergencyStop,
+            CncState.Machining when !plcRunning => ProductionPauseReason.PlcStop,
+            _ => null
+        },
+        _partCount,
+        _profile.ProgramName,
+        ActiveAlarm is { } alarm ? new ProductionAlarm(alarm.Code, alarm.Message) : null);
 
     /// <summary>發生中的警報，沒有警報時為 null</summary>
     public CncAlarm? ActiveAlarm => State switch

@@ -11,13 +11,14 @@ public class PlcManagerTests
 
     private readonly ManualTime _time = new(T0);
     private readonly MemoryStore<PlcDefinition> _store = new(d => d.Id);
+    private readonly MemoryRunStore _runs = new();
     private readonly MqttBrokerManager _brokers = TestBrokers.Create();
     private readonly TopicRegistry _topics = new();
     private readonly PlcManager _plcs;
 
     public PlcManagerTests() => _plcs = NewManager();
 
-    private PlcManager NewManager() => new(_store, _brokers, _topics, _time, NullLogger<PlcManager>.Instance);
+    private PlcManager NewManager() => new(_store, _runs, _brokers, _topics, _time, NullLogger<PlcManager>.Instance);
 
     private static PlcSettings Settings(string name = "plc-01", Guid brokerId = default) =>
         new(name, "factory/plc", brokerId, 1000, [new("Count", "D100", PlcDataType.Int32, PlcTagMode.Increment, "0", 0, 1000)]);
@@ -175,5 +176,62 @@ public class PlcManagerTests
     {
         Parallel.For(0, 50, _ => _plcs.Add(Settings("")));
         Assert.Equal(50, _plcs.GetAll().Select(p => p.Settings.Topic).Distinct().Count());
+    }
+
+    // ---------- 生產紀錄 ----------
+
+    private Guid AddCnc() => _plcs.Add(Settings("cnc-01") with
+    {
+        Category = PlcCategory.Fanuc, Tags = PlcManager.DefaultTagsOf(PlcCategory.Fanuc)
+    }).Plc!.Id;
+
+    [Fact]
+    public void Cnc_production_is_recorded_until_it_returns_to_idle()
+    {
+        var id = AddCnc(); // 新增後就是加工中
+        _plcs.SetCncState(id, CncState.FeedHold);
+        _plcs.SetCncState(id, CncState.Machining);
+        _plcs.SetRunning(id, false);
+        _plcs.SetRunning(id, true);
+        _plcs.SetCncState(id, CncState.Alarm);
+        _plcs.SetCncState(id, CncState.EmergencyStop);
+        _plcs.SetCncState(id, CncState.Idle);
+
+        var run = Assert.Single(_runs.Runs);
+        Assert.Equal((ProductionSourceType.Cnc, ProductionEndReason.Completed, 1), (run.SourceType, run.EndReason, run.AlarmCount));
+        Assert.Equal([ProductionPauseReason.FeedHold, ProductionPauseReason.PlcStop, ProductionPauseReason.Alarm],
+            run.Events.Where(e => e.Type == ProductionEventType.Paused).Select(e => e.Reason!.Value));
+
+        _plcs.SetCncState(id, CncState.Machining);
+        Assert.Equal(2, _runs.Runs.Count);
+    }
+
+    [Fact]
+    public void Cnc_parts_are_counted_from_the_start_of_the_run()
+    {
+        var id = AddCnc();
+        RunFor(200);
+        _plcs.SetCncState(id, CncState.Idle);
+        _plcs.SetCncState(id, CncState.Machining);
+        RunFor(100);
+        _plcs.SaveAll();
+
+        Assert.Equal((0, 2), (_runs.Runs[0].PartCountAtStart, _runs.Runs[0].PartCount));
+        Assert.Equal((2, 1), (_runs.Runs[1].PartCountAtStart, _runs.Runs[1].PartCount));
+
+        void RunFor(int seconds)
+        {
+            for (var i = 0; i < seconds; i++) _plcs.TakeDueMessages(_time.Advance(1));
+        }
+    }
+
+    [Fact]
+    public void Generic_plcs_have_no_production_records()
+    {
+        var id = AddPlc();
+        _plcs.SetRunning(id, false);
+        _plcs.Remove(id);
+
+        Assert.Empty(_runs.Runs);
     }
 }

@@ -59,6 +59,7 @@
 - 發送間隔與 Topic 的規則用共用的 `PublishInterval`、`TopicPath`，不要重寫。
 - 頁面繼承 `LivePageBase`，就會每秒自動更新。
 - 沒有註冊 `IBrokerUsage` 時，使用中的 MQTT 連線會被誤刪。
+- 設備有「一次生產」的概念時，參考 `DeviceManager` 覆寫 `ProductionOf` 並建立 `ProductionRecorder`，就會自動留下生產紀錄；同時在 `ProductionSourceType` 加上新的種類。
 - Manager 的建構式要用 `Restore` 還原存檔的設備，才會登記 Topic；一次發送多個 Topic 時要覆寫 `TopicsOf`，否則無法發現與其他模組重複的 Topic。
 
 ### 2. 加入方案
@@ -129,9 +130,10 @@ Aspire（`DeviceSimulator.AppHost`）啟動的是整個 `SimulatorWeb`，新增�
 
 2. 依下面的清單修改 `SimulatorWeb/` 與 `Dockerfile`。
 3. MQTT 連線使用中的提示寫的是「設備、電流環、CNC 或 PLC」，一併修改（檔案見[接上網站](#4-接上網站simulatorweb)）。
-4. 移除 `DeviceSimulator.Persistence` 中該模組的 Entity、設定、Store、匯入與範例資料，並產生 Migration。**這會刪除資料表與裡面的資料**，部署前先備份。
-5. 建置。漏改的程式碼會出現編譯錯誤，照著錯誤訊息補完即可。
-6. 更新[文件清單](#要一起更新的文件)。
+4. 生產紀錄（`production_runs`）是共用的，移除 ITRI 或 PLC 模組後，舊紀錄仍可查詢，不需要刪除。`ProductionSourceType` 的名稱也要保留，否則舊紀錄無法讀取。
+5. 移除 `DeviceSimulator.Persistence` 中該模組的 Entity、設定、Store、匯入與範例資料，並產生 Migration。**這會刪除資料表與裡面的資料**，部署前先備份。
+6. 建置。漏改的程式碼會出現編譯錯誤，照著錯誤訊息補完即可。
+7. 更新[文件清單](#要一起更新的文件)。
 
 ### 移除電流環
 
@@ -209,6 +211,7 @@ docker build -t mockcncserver:dev .
 | [README.md](../README.md) | 簡介與功能列表 |
 | [architecture.md](architecture.md) | 架構圖、元件表、模擬流程 |
 | [database-design.md](database-design.md) | ER 圖、資料表說明、範例設備 |
+| [production-history-design.md](production-history-design.md) | 生產紀錄的規則（有生產概念的設備才需要） |
 | [api.md](api.md) | REST API 與 MQTT 訊息格式 |
 | [operations.md](operations.md) | 設定、日常操作、故障處理 |
 | [development.md](development.md) | 測試範圍、專案結構 |

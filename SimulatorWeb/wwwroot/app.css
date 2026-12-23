@@ -257,6 +257,11 @@ table.tag-values th { padding: 3px 24px 3px 0; border: none; background: none; }
 .last-message { margin-top: 12px; }
 .message-json { overflow-wrap: anywhere; }
 
+/* 生產紀錄 */
+.pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
+.pager > div { display: flex; align-items: center; gap: 8px; }
+.toolbar-filters .date-filter { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--muted); }
+
 /* 發送開關 */
 .switch { gap: 8px; min-height: 28px; padding: 2px 4px; border: none; background: transparent; color: var(--muted); font-size: .8rem; }
 .switch:hover:not(:disabled) { background: transparent; border: none; }

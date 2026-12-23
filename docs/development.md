@@ -121,6 +121,7 @@ dotnet test DeviceSimulator.sln
   - 存檔與還原（重啟後從重啟當下繼續累加、舊版警報格式）
   - 編輯設定與發送結果記錄
 - 各個 Manager 的涵蓋範圍：自動命名、Topic 不可重複、存檔時機、存檔失敗仍可運作並自動補存、重啟還原、使用中的 MQTT 連線不能刪除、同時新增。
+- 生產紀錄的涵蓋範圍：時間與產量的計算、暫停原因、警報次數、重啟後繼續、刪除設備後保留、資料庫中斷後補存且不重複、篩選與分頁。
 - 資料庫的涵蓋範圍：每個欄位存進去再讀出來都相同、只異動有改變的點位、警報紀錄全部保留、密碼加密、唯一與刪除限制、JSON 匯入、範例設備、連不上資料庫時停止啟動、Migration 與程式一致。
 - 網站的涵蓋範圍：
   - `ApiContractTests` 固定 API 網址與回應欄位；失敗代表既有的呼叫端會壞掉，確定要變更時再一起修改測試與 [api.md](api.md)
@@ -183,7 +184,7 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 │  └─ Options/                  # 設定類別
 ├─ EnergyMeterSimulator/        # 類別庫：電流環（Finder 電表）模擬，結構與 ItriCncSimulator 相同
 ├─ PlcSimulator/                # 類別庫：PLC 模擬（自訂點位，含 FANUC、Mazak、SINUMERIK、三菱、SIMATIC S7、歐姆龍），結構與 EnergyMeterSimulator 相同
-├─ MqttBrokerManagement/        # 類別庫：多 MQTT 連線管理、存檔介面、背景發送流程、Topic 與間隔規則，各模組共用
+├─ MqttBrokerManagement/        # 類別庫：多 MQTT 連線管理、存檔介面、生產紀錄（Production/）、背景發送流程、Topic 與間隔規則，各模組共用
 ├─ tests/                       # 測試（每個專案各一個測試專案，共用工具在 Shared/、Shared.Database/）
 ├─ docs/                        # 文件、圖片（images/）與架構圖原始檔（diagrams/）
 └─ DeviceSimulator.sln
@@ -191,13 +192,14 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 
 ## 更新架構圖
 
-[architecture.md](architecture.md) 的整體架構圖、[modules.md](modules.md) 的模組關係圖與 [database-design.md](database-design.md) 的 ER 圖是用 [Archify](https://github.com/tt-a1i/archify) 產生的圖片，不能直接在 md 修改。其他流程圖是 Mermaid，直接改文字即可。
+[architecture.md](architecture.md) 的整體架構圖、[modules.md](modules.md) 的模組關係圖、[database-design.md](database-design.md) 與 [production-history-design.md](production-history-design.md) 的 ER 圖是用 [Archify](https://github.com/tt-a1i/archify) 產生的圖片，不能直接在 md 修改。其他流程圖是 Mermaid，直接改文字即可。
 
 | 圖片 | 原始檔 |
 |---|---|
 | `docs/images/architecture.png` | `docs/diagrams/architecture.json` |
 | `docs/images/modules.png` | `docs/diagrams/modules.json` |
 | `docs/images/database-erd.png` | `docs/diagrams/database-erd.json` |
+| `docs/images/production-history-erd.png` | `docs/diagrams/production-history-erd.json` |
 
 1. 安裝 Archify（需要 Node.js 18 以上與 Chrome，只需一次）：
 

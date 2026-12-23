@@ -9,7 +9,7 @@ EF Core 的程式在 `DeviceSimulator.Persistence/`。
 | 資料庫名稱 | **`device_simulator`** |
 | 資料庫 | PostgreSQL 17（用到「空值也視為重複」的唯一索引，最低需要 15） |
 | 存取方式 | EF Core 10，Code First + Migration |
-| 資料表 | 8 張：MQTT 連線 1、ITRI 2、電流環 1、PLC 3、系統 1 |
+| 資料表 | 10 張：MQTT 連線 1、ITRI 2、電流環 1、PLC 3、生產紀錄 2、系統 1 |
 | 初始資料 | 第一次啟動時自動建立範例設備，預設不發送 |
 
 名稱和專案一致，用小寫加底線是因為 PostgreSQL 會把沒加引號的名稱轉成小寫。環境用不同的伺服器或資料庫區分，例如測試用 `device_simulator_test`。
@@ -26,6 +26,8 @@ EF Core 的程式在 `DeviceSimulator.Persistence/`。
 | `itri_devices` → `itri_alarm_logs` | 一對多 | 一併刪除 |
 | `plcs` → `plc_tags` | 一對多 | 一併刪除 |
 | `plcs` → `cnc_states` | 一對零或一，只有 CNC 類別才有 | 一併刪除 |
+
+生產紀錄的兩張表（`production_runs`、`production_run_events`）不在上圖，欄位、索引與 ER 圖見 [production-history-design.md](production-history-design.md)。
 
 ## 設計重點
 
@@ -45,7 +47,7 @@ EF Core 的程式在 `DeviceSimulator.Persistence/`。
 
 | 資料 | 原因 |
 |---|---|
-| 每次發送的數值、電流曲線 | 量大且持續增加，需要查歷史時放 InfluxDB 3 |
+| 每次發送的數值、電流曲線 | 量大且持續增加，規劃放 InfluxDB 3，見 [production-history-design.md](production-history-design.md#第二階段設備數據) |
 | 可觸發的警報清單、各廠牌範例點位 | 屬於程式規則，跟著版本走 |
 | MQTT 連線狀態、最近一次發送結果 | 只有執行中才有意義 |
 
@@ -258,6 +260,8 @@ classDiagram
 | `plc_tags` | 跟著 PLC 一起存檔，時間看 `plcs` 即可；主鍵是自動編號 |
 | `cnc_states` | 主鍵就是 `plc_id`，沒有自己的 `id` |
 | `seed_histories` | 主鍵是文字，只有一個時間 |
+| `production_runs` | 開始時間就是建立時間，不需要 `created_at` |
+| `production_run_events` | 寫入後不再修改；主鍵是生產紀錄 Id 加順序 |
 
 - 基底類別只用來共用 C# 程式碼，資料庫不會多出資料表。**不要替它們建立 `DbSet` 或呼叫 `modelBuilder.Entity<BaseEntity>()`**，否則 EF Core 會把子類別合併到同一張表。
 - `UpdatedAt` 在 `SaveChanges` 時自動填入。`ExecuteUpdate` 不會經過這裡，使用時要自己設定。

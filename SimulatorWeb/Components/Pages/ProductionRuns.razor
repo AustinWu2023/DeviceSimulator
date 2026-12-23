@@ -1,0 +1,268 @@
+@page "/production-runs"
+@implements IDisposable
+@inject IProductionRunQuery Runs
+@inject ILogger<ProductionRuns> Logger
+
+<PageTitle>生產紀錄 - DeviceSimulator</PageTitle>
+
+<div class="container">
+
+<header class="page-header">
+    <div>
+        <h1>生產紀錄</h1>
+        <p class="muted">ITRI 設備與 CNC 的每次生產。進行中的數值每 30 秒更新，刪除設備後紀錄仍保留。</p>
+    </div>
+</header>
+
+<div class="toolbar">
+    <div class="toolbar-filters">
+        <select aria-label="依設備篩選" @bind="_sourceId" @bind:after="ApplyFilter">
+            <option value="">所有設備</option>
+            @foreach (var s in _sources)
+            {
+                <option value="@s.Id">@s.Type.ToText() · @s.Name</option>
+            }
+        </select>
+        <select aria-label="依狀態篩選" @bind="_status" @bind:after="ApplyFilter">
+            <option value="">所有狀態</option>
+            @foreach (var s in Enum.GetValues<ProductionRunStatus>())
+            {
+                <option value="@s">@s.ToText()</option>
+            }
+        </select>
+        <label class="date-filter">開始日期 <input type="date" @bind="_from" @bind:after="ApplyFilter" /></label>
+        <label class="date-filter">到 <input type="date" @bind="_to" @bind:after="ApplyFilter" /></label>
+        @if (HasFilter)
+        {
+            <button class="ghost" @onclick="ClearFilter">清除篩選</button>
+        }
+    </div>
+</div>
+
+@if (_error is not null)
+{
+    <p class="error-text" role="alert">⚠ @_error</p>
+}
+
+<section class="card">
+    @if (_page is null)
+    {
+        <p class="muted">@(_error is null ? "讀取中…" : "目前沒有可顯示的資料")</p>
+    }
+    else if (_page.Total == 0)
+    {
+        <div class="empty-state">
+            <div class="empty-icon" aria-hidden="true">▤</div>
+            <h3>@(HasFilter ? "沒有符合條件的紀錄" : "還沒有生產紀錄")</h3>
+            <p class="muted">@(HasFilter ? "請調整篩選條件。" : "在 ITRI 頁按「開始」，或把 CNC 切換為加工中，就會開始記錄。")</p>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+        <table class="devices responsive">
+            <thead>
+                <tr>
+                    <th>設備</th>
+                    <th>狀態</th>
+                    <th>開始</th>
+                    <th>結束</th>
+                    <th class="num">產量</th>
+                    <th class="num">加工時間</th>
+                    <th class="num">暫停時間</th>
+                    <th class="num">警報</th>
+                    <th>經過</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in _page.Items)
+                {
+                    var expanded = _detail?.Id == r.Id;
+                    <tr @key="r.Id">
+                        <td data-label="設備">
+                            <div class="name">@r.SourceName <span class="tag">@r.SourceType.ToText()</span></div>
+                            @if (r.Program is not null) { <code class="topic">@r.Program</code> }
+                        </td>
+                        <td data-label="狀態">
+                            <span class="badge @r.Status.ToCssClass()">@r.Status.ToText()</span>
+                            @if (r.EndReason == ProductionEndReason.DeviceDeleted) { <div class="muted small">設備已刪除</div> }
+                        </td>
+                        <td data-label="開始">@Time(r.StartedAt)</td>
+                        <td data-label="結束">@(r.EndedAt is { } end ? Time(end) : "—")</td>
+                        <td data-label="產量" class="num part-count">@r.PartCount.ToString("N0")</td>
+                        <td data-label="加工時間" class="num">@Duration(r.ActiveSeconds)</td>
+                        <td data-label="暫停時間" class="num">@Duration(r.PausedSeconds)</td>
+                        <td data-label="警報" class="num">@r.AlarmCount</td>
+                        <td data-label="經過">
+                            <button class="link" aria-expanded="@(expanded ? "true" : "false")" aria-label="@r.SourceName 的生產經過"
+                                    @onclick="() => ToggleDetail(r.Id)">經過 @(expanded ? "▴" : "▾")</button>
+                        </td>
+                    </tr>
+                    @if (expanded)
+                    {
+                        <tr class="detail" @key="@($"{r.Id}-detail")">
+                            <td colspan="9">
+                                <table class="messages">
+                                    @foreach (var e in _detail!.Events)
+                                    {
+                                        <tr>
+                                            <td>@Time(e.OccurredAt)</td>
+                                            <td><strong>@e.Type.ToText()</strong></td>
+                                            <td>@Describe(e, _detail)</td>
+                                        </tr>
+                                    }
+                                </table>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+        </div>
+        <div class="pager">
+            <span class="muted small">共 @_page.Total.ToString("N0") 筆</span>
+            @if (PageCount > 1)
+            {
+                <div>
+                    <button class="ghost" disabled="@(_pageNumber <= 1)" @onclick="() => GoTo(_pageNumber - 1)">上一頁</button>
+                    <span class="small">@_pageNumber / @PageCount</span>
+                    <button class="ghost" disabled="@(_pageNumber >= PageCount)" @onclick="() => GoTo(_pageNumber + 1)">下一頁</button>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+</div>
+
+@code {
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(10);
+
+    private readonly CancellationTokenSource _closed = new();
+    private IReadOnlyList<ProductionSource> _sources = [];
+    private ProductionRunPage? _page;
+    private ProductionRunDefinition? _detail;
+    private string? _error;
+    private int _loadVersion;
+
+    private string _sourceId = "";
+    private string _status = "";
+    private DateOnly? _from;
+    private DateOnly? _to;
+    private int _pageNumber = 1;
+
+    private bool HasFilter => _sourceId != "" || _status != "" || _from is not null || _to is not null;
+    private int PageCount => _page is null ? 1 : Math.Max(1, (_page.Total + ProductionRunFilter.DefaultPageSize - 1) / ProductionRunFilter.DefaultPageSize);
+
+    protected override Task OnInitializedAsync() => Load();
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender) _ = RefreshPeriodically(); // 預先產生的 HTML 不會執行到這裡
+    }
+
+    private async Task RefreshPeriodically()
+    {
+        using var timer = new PeriodicTimer(RefreshInterval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_closed.Token))
+                await InvokeAsync(async () =>
+                {
+                    await Load();
+                    StateHasChanged();
+                });
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // 頁面已關閉
+        }
+    }
+
+    /// <summary>讀取目前條件的資料。讀取期間條件又改變時，只採用最後一次的結果</summary>
+    private async Task Load()
+    {
+        var version = ++_loadVersion;
+        try
+        {
+            var filter = new ProductionRunFilter(
+                Guid.TryParse(_sourceId, out var id) ? id : null,
+                Status: Enum.TryParse<ProductionRunStatus>(_status, out var status) ? status : null,
+                From: StartOf(_from),
+                To: StartOf(_to < DateOnly.MaxValue ? _to?.AddDays(1) : _to), // 包含結束當天
+                Page: _pageNumber);
+            var sources = await Runs.ListSourcesAsync(_closed.Token);
+            var page = await Runs.ListAsync(filter, _closed.Token);
+            var detail = _detail is { } d ? await Runs.GetAsync(d.Id, _closed.Token) : null;
+            if (version != _loadVersion) return;
+            (_sources, _page, _error) = (sources, page, null);
+            if (_detail?.Id == detail?.Id) _detail = detail;
+        }
+        catch (OperationCanceledException) when (_closed.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "[ProductionRun] 讀取生產紀錄失敗");
+            if (version == _loadVersion) _error = "無法讀取生產紀錄，會自動重試";
+        }
+    }
+
+    private Task ApplyFilter() => GoTo(1);
+
+    private Task ClearFilter()
+    {
+        (_sourceId, _status, _from, _to) = ("", "", null, null);
+        return GoTo(1);
+    }
+
+    private Task GoTo(int page)
+    {
+        _pageNumber = page;
+        _detail = null;
+        return Load();
+    }
+
+    private async Task ToggleDetail(Guid id)
+    {
+        if (_detail?.Id == id)
+        {
+            _detail = null;
+            return;
+        }
+        try
+        {
+            _detail = await Runs.GetAsync(id, _closed.Token);
+        }
+        catch (Exception ex) when (!_closed.IsCancellationRequested)
+        {
+            Logger.LogWarning(ex, "[ProductionRun] 讀取生產紀錄 {Id} 失敗", id);
+            _error = "無法讀取生產經過，請稍後再試";
+        }
+    }
+
+    private static DateTimeOffset? StartOf(DateOnly? date) =>
+        date is { } d && d.Year is > 1 and < 9999 ? new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue, DateTimeKind.Local)) : null;
+
+    private static string Time(DateTimeOffset time) => time.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss");
+
+    private static string Duration(double seconds)
+    {
+        var t = TimeSpan.FromSeconds(seconds);
+        return $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}";
+    }
+
+    private static string Describe(ProductionEvent e, ProductionRunDefinition run) => e switch
+    {
+        { Reason: { } reason } => reason.ToText(),
+        { AlarmCode: { } code } => $"{code} {e.Message}",
+        { Type: ProductionEventType.Finished } when run.EndReason == ProductionEndReason.DeviceDeleted => "設備已刪除",
+        _ => ""
+    };
+
+    public void Dispose()
+    {
+        _closed.Cancel();
+        _closed.Dispose();
+    }
+}

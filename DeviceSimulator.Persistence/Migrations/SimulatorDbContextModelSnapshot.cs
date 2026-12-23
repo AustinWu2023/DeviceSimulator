@@ -469,6 +469,140 @@ namespace DeviceSimulator.Persistence.Migrations
                     b.ToTable("plc_tags", (string)null);
                 });
 
+            modelBuilder.Entity("DeviceSimulator.Persistence.Entities.ProductionRunEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<double>("ActiveSeconds")
+                        .HasColumnType("double precision")
+                        .HasColumnName("active_seconds");
+
+                    b.Property<int>("AlarmCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("alarm_count");
+
+                    b.Property<string>("EndReason")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("end_reason");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_at");
+
+                    b.Property<int>("EventCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("event_count");
+
+                    b.Property<int>("PartCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("part_count");
+
+                    b.Property<int>("PartCountAtStart")
+                        .HasColumnType("integer")
+                        .HasColumnName("part_count_at_start");
+
+                    b.Property<double>("PausedSeconds")
+                        .HasColumnType("double precision")
+                        .HasColumnName("paused_seconds");
+
+                    b.Property<string>("Program")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("program");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_id");
+
+                    b.Property<string>("SourceName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("source_name");
+
+                    b.Property<string>("SourceType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("source_type");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_production_runs");
+
+                    b.HasIndex("SourceId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_production_runs_source_id")
+                        .HasFilter("ended_at IS NULL");
+
+                    b.HasIndex("StartedAt")
+                        .IsDescending()
+                        .HasDatabaseName("ix_production_runs_started_at");
+
+                    b.HasIndex("SourceId", "StartedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_production_runs_source_id_started_at");
+
+                    b.ToTable("production_runs", (string)null);
+                });
+
+            modelBuilder.Entity("DeviceSimulator.Persistence.Entities.ProductionRunEventEntity", b =>
+                {
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("run_id");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("sequence");
+
+                    b.Property<string>("AlarmCode")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("alarm_code");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("message");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("type");
+
+                    b.HasKey("RunId", "Sequence")
+                        .HasName("pk_production_run_events");
+
+                    b.ToTable("production_run_events", (string)null);
+                });
+
             modelBuilder.Entity("DeviceSimulator.Persistence.Entities.SeedHistoryEntity", b =>
                 {
                     b.Property<string>("Key")
@@ -543,6 +677,16 @@ namespace DeviceSimulator.Persistence.Migrations
                         .HasConstraintName("fk_plc_tags_plcs_plc_id");
                 });
 
+            modelBuilder.Entity("DeviceSimulator.Persistence.Entities.ProductionRunEventEntity", b =>
+                {
+                    b.HasOne("DeviceSimulator.Persistence.Entities.ProductionRunEntity", null)
+                        .WithMany("Events")
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_production_run_events_production_runs_run_id");
+                });
+
             modelBuilder.Entity("DeviceSimulator.Persistence.Entities.ItriDeviceEntity", b =>
                 {
                     b.Navigation("AlarmLogs");
@@ -553,6 +697,11 @@ namespace DeviceSimulator.Persistence.Migrations
                     b.Navigation("Cnc");
 
                     b.Navigation("Tags");
+                });
+
+            modelBuilder.Entity("DeviceSimulator.Persistence.Entities.ProductionRunEntity", b =>
+                {
+                    b.Navigation("Events");
                 });
 #pragma warning restore 612, 618
         }

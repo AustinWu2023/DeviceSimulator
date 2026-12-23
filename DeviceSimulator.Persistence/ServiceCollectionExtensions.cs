@@ -38,6 +38,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IDefinitionStore<EnergyMeterDefinition>, EnergyMeterStore>();
         services.AddSingleton<IDefinitionStore<PlcDefinition>, PlcStore>();
 
+        services.AddSingleton<ProductionRunStore>();
+        services.AddSingleton<IProductionRunStore>(sp => sp.GetRequiredService<ProductionRunStore>());
+        services.AddSingleton<IProductionRunQuery>(sp => sp.GetRequiredService<ProductionRunStore>());
+
         services.AddSingleton<JsonImporter>();
         services.AddSingleton<DatabaseInitializer>();
         return services;

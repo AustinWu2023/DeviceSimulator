@@ -64,6 +64,12 @@ public abstract class SourceManager<TSource, TSettings, TData, TJob, TSnapshot>(
     /// <summary>是否需要定期存檔（累計值會隨時間改變）</summary>
     protected virtual bool NeedsCheckpoint(TSource source) => true;
 
+    /// <summary>生產紀錄，沒有生產概念的模組為 null。在建構式還原設備前設定</summary>
+    protected ProductionRecorder? Production { get; init; }
+
+    /// <summary>設備目前的生產狀況，沒有生產概念的設備回傳 null</summary>
+    protected virtual ProductionStatus? ProductionOf(TSource source, DateTimeOffset now) => null;
+
     // ---------- 共用流程 ----------
 
     protected string BrokerNameOf(TSource source) => brokers.NameOf(source.Settings.BrokerId);
@@ -94,9 +100,13 @@ public abstract class SourceManager<TSource, TSettings, TData, TJob, TSnapshot>(
         lock (_gate)
         {
             if (Find(id) is not { } source) return false;
+            var now = time.GetUtcNow();
+            ObserveProduction(source, now);
+            Production?.SourceDeleted(id, now);
             _sources.Remove(source);
             topics.Release(id);
             _writes.Delete(id, Delete);
+            Production?.Save();
             logger.LogInformation("[{Tag}] 刪除 {Topic}", LogTag, source.Settings.Topic);
             return true;
         }
@@ -127,6 +137,7 @@ public abstract class SourceManager<TSource, TSettings, TData, TJob, TSnapshot>(
         {
             if (now - _lastCheckpoint < CheckpointInterval) return;
             _lastCheckpoint = now;
+            foreach (var source in _sources) ObserveProduction(source, now);
             Persist(_sources.Where(NeedsCheckpoint), now);
         }
     }
@@ -134,7 +145,12 @@ public abstract class SourceManager<TSource, TSettings, TData, TJob, TSnapshot>(
     /// <summary>關閉時完整存檔目前狀態</summary>
     public void SaveAll()
     {
-        lock (_gate) Persist(_sources, time.GetUtcNow());
+        lock (_gate)
+        {
+            var now = time.GetUtcNow();
+            foreach (var source in _sources) ObserveProduction(source, now);
+            Persist(_sources, now);
+        }
     }
 
     /// <summary>還原存檔的設備。Topic 重複時只提醒，不影響既有設備</summary>
@@ -145,6 +161,7 @@ public abstract class SourceManager<TSource, TSettings, TData, TJob, TSnapshot>(
             _sources.Add(source);
             if (topics.Restore(source.Id, Kind, source.Settings.BrokerId, TopicsOf(source.Settings)) is { } conflict)
                 logger.LogWarning("[{Tag}] Topic {Topic} 與其他{Kind}重複，請修改其中一個", LogTag, conflict.Topic, conflict.Kind);
+            ObserveProduction(source, time.GetUtcNow());
         }
     }
 
@@ -162,6 +179,7 @@ public abstract class SourceManager<TSource, TSettings, TData, TJob, TSnapshot>(
             var source = create(settings, now);
             if (ClaimTopics(source.Id, source.Settings) is { } conflict) return new(null, conflict);
             _sources.Add(source);
+            ObserveProduction(source, now);
             Persist([source], now);
             logger.LogInformation("[{Tag}] 新增 {Topic}", LogTag, source.Settings.Topic);
             return new(ToSnapshot(source, now));
@@ -177,7 +195,9 @@ public abstract class SourceManager<TSource, TSettings, TData, TJob, TSnapshot>(
             if (ClaimTopics(id, settings.Normalized()) is { } conflict) return new(null, conflict);
 
             var now = time.GetUtcNow();
+            ObserveProduction(source, now);
             source.Reconfigure(settings, now);
+            ObserveProduction(source, now);
             Persist([source], now);
             logger.LogInformation("[{Tag}] 更新 {Topic}", LogTag, source.Settings.Topic);
             return new(ToSnapshot(source, now));
@@ -192,8 +212,10 @@ public abstract class SourceManager<TSource, TSettings, TData, TJob, TSnapshot>(
         {
             if (Find(id) is not { } source) return null;
             var now = time.GetUtcNow();
+            ObserveProduction(source, now); // 操作可能讓件數歸零，先記下目前的產量
             if (change(source, now))
             {
+                ObserveProduction(source, now);
                 Persist([source], now);
                 logger.LogInformation("[{Tag}] {Topic} → {State}", LogTag, source.Settings.Topic, DescribeState(source));
             }
@@ -206,6 +228,12 @@ public abstract class SourceManager<TSource, TSettings, TData, TJob, TSnapshot>(
         // 設備會參照 MQTT 連線，連線要先存成功
         brokers.RetryUnsaved();
         _writes.Save(changed, _sources, items => Save(items, now), Delete);
+        Production?.Save();
+    }
+
+    private void ObserveProduction(TSource source, DateTimeOffset now)
+    {
+        if (ProductionOf(source, now) is { } status) Production?.Observe(source.Id, source.Settings.Name, status, now);
     }
 
     private TSource? Find(Guid id) => _sources.FirstOrDefault(s => s.Id == id);

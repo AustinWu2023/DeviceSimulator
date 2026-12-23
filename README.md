@@ -14,6 +14,7 @@
 - **CNC**：支援 FANUC、Mazak、Siemens SINUMERIK、三菱 M80 / M800，點位可連動內建的 CNC 加工循環（主軸、進給、座標、件數、狀態訊號），並可切換加工中、進給保持、緊急停止，或挑選警報種類觸發。
 - **多 MQTT 連線**：每台設備可選擇發送到哪個 Broker，斷線自動重連。
 - **戰情看板**：ITRI 設備、電流環、CNC 與 PLC 的即時 KPI 與卡片，電流環有最近 5 分鐘的電流曲線，支援篩選、色調切換與全螢幕。
+- **生產紀錄**：自動記錄 ITRI 設備與 CNC 每次生產的時間、產量、暫停與警報，刪除設備後仍可查詢。
 - **REST API**：FastEndpoints + Swagger，與 Web UI 即時同步。
 - 設備與連線設定存在 PostgreSQL，重啟後還原；第一次啟動會建立範例設備（預設不發送）。
 - 可擴充其他種類的設備，做法見 [docs/modules.md](docs/modules.md)。
@@ -51,6 +52,7 @@ make ENV=dev VERSION=0.0.1 up
 | 系統架構、模擬流程與限制 | [docs/architecture.md](docs/architecture.md) |
 | **新增、修改或移除模擬模組（要改哪裡）** | [docs/modules.md](docs/modules.md) |
 | 資料庫設計（ER Model、初始資料） | [docs/database-design.md](docs/database-design.md) |
+| 生產紀錄（已完成）與設備數據（規劃中）的設計 | [docs/production-history-design.md](docs/production-history-design.md) |
 | REST API 與 MQTT 訊息格式 | [docs/api.md](docs/api.md) |
 | 逐步部署指南（AI 與人工共用，跨作業系統） | [docs/deploy.md](docs/deploy.md) |
 | 部署、設定、操作與故障處理 | [docs/operations.md](docs/operations.md) |

@@ -1,5 +1,6 @@
 using EnergyMeterSimulator.Models;
 using ItriCncSimulator.Models;
+using MqttBrokerManagement;
 using PlcSimulator.Models;
 
 namespace SimulatorWeb.Components.Shared;
@@ -67,6 +68,46 @@ public static class StatusDisplay
         PlcCategory.Melsec => "三菱 MELSEC",
         PlcCategory.Sysmac => "歐姆龍 SYSMAC",
         _ => "通用"
+    };
+
+    public static string ToText(this ProductionSourceType type) => type switch
+    {
+        ProductionSourceType.Itri => "ITRI",
+        _ => "CNC"
+    };
+
+    public static string ToText(this ProductionRunStatus status) => status switch
+    {
+        ProductionRunStatus.Running => "▶ 加工中",
+        ProductionRunStatus.Paused => "❚❚ 暫停中",
+        _ => "■ 已結束"
+    };
+
+    public static string ToCssClass(this ProductionRunStatus status) => status switch
+    {
+        ProductionRunStatus.Running => "running",
+        ProductionRunStatus.Paused => "paused",
+        _ => "idle"
+    };
+
+    public static string ToText(this ProductionEventType type) => type switch
+    {
+        ProductionEventType.Started => "開始",
+        ProductionEventType.Paused => "暫停",
+        ProductionEventType.Resumed => "繼續",
+        ProductionEventType.AlarmRaised => "發生警報",
+        ProductionEventType.AlarmCleared => "解除警報",
+        _ => "結束"
+    };
+
+    public static string ToText(this ProductionPauseReason reason) => reason switch
+    {
+        ProductionPauseReason.Manual => "手動暫停",
+        ProductionPauseReason.PowerOff => "停止發送（關機）",
+        ProductionPauseReason.FeedHold => "進給保持",
+        ProductionPauseReason.Alarm => "警報",
+        ProductionPauseReason.EmergencyStop => "緊急停止",
+        _ => "PLC 切換為 STOP"
     };
 
     public static string ToText(this CncState state) => state switch

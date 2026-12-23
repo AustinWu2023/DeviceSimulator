@@ -9,6 +9,7 @@ public sealed class SimulatorDbContext(DbContextOptions<SimulatorDbContext> opti
     public DbSet<ItriDeviceEntity> ItriDevices => Set<ItriDeviceEntity>();
     public DbSet<EnergyMeterEntity> EnergyMeters => Set<EnergyMeterEntity>();
     public DbSet<PlcEntity> Plcs => Set<PlcEntity>();
+    public DbSet<ProductionRunEntity> ProductionRuns => Set<ProductionRunEntity>();
     public DbSet<SeedHistoryEntity> SeedHistories => Set<SeedHistoryEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>

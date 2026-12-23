@@ -46,14 +46,16 @@ public sealed class DeviceManager : SourceManager<Device, DeviceSettings, ItriCn
     private readonly IDefinitionStore<DeviceDefinition> _store;
     private readonly IMachineSignals _signals;
 
-    public DeviceManager(IDefinitionStore<DeviceDefinition> store, MqttBrokerManager brokers, TopicRegistry topics, IMachineSignals signals,
+    public DeviceManager(IDefinitionStore<DeviceDefinition> store, IProductionRunStore runs, MqttBrokerManager brokers, TopicRegistry topics, IMachineSignals signals,
         TimeProvider time, ILogger<DeviceManager> logger) : base(brokers, topics, time, logger)
     {
         _store = store;
         _signals = signals;
 
         var now = time.GetUtcNow();
-        foreach (var def in _store.Load()) Restore(Device.Restore(def, _signals, now));
+        var saved = _store.Load();
+        Production = new ProductionRecorder(runs, ProductionSourceType.Itri, saved.Select(d => d.Id), now, logger);
+        foreach (var def in saved) Restore(Device.Restore(def, _signals, now));
     }
 
     protected override string Kind => " ITRI 設備";
@@ -98,6 +100,8 @@ public sealed class DeviceManager : SourceManager<Device, DeviceSettings, ItriCn
 
     protected override ItriPublishJob ToJob(Device d, ItriCnc data) =>
         new(d.Id, d.Settings.BrokerId, d.Settings.Name, d.Settings.TopicPrefix, data);
+
+    protected override ProductionStatus? ProductionOf(Device d, DateTimeOffset now) => d.ProductionAt(now);
 
     protected override string DescribeState(Device d) =>
         $"{d.State}{(d.PublishEnabled ? "" : "（停止發送）")}{(d.ActiveAlarm is { } a ? $"（警報 {a.Code}）" : "")}";

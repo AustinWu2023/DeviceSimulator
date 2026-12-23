@@ -11,6 +11,7 @@ public class DeviceManagerTests
 
     private readonly ManualTime _time = new(T0);
     private readonly MemoryStore<DeviceDefinition> _store = new(d => d.Id);
+    private readonly MemoryRunStore _runs = new();
     private readonly MqttBrokerManager _brokers = TestBrokers.Create();
     private readonly TopicRegistry _topics = new();
     private readonly DeviceManager _devices;
@@ -18,7 +19,7 @@ public class DeviceManagerTests
     public DeviceManagerTests() => _devices = NewManager();
 
     private DeviceManager NewManager() =>
-        new(_store, _brokers, _topics, new RandomMachineSignals(), _time, NullLogger<DeviceManager>.Instance);
+        new(_store, _runs, _brokers, _topics, new RandomMachineSignals(), _time, NullLogger<DeviceManager>.Instance);
 
     private static DeviceSettings Settings(string name = "CNC-01", Guid brokerId = default) =>
         new(name, "factory/line1", brokerId, 1000);
@@ -280,7 +281,7 @@ public class DeviceManagerTests
     {
         var store = new MemoryStore<BrokerDefinition>(b => b.Id) { Fail = true };
         var brokers = TestBrokers.Create(store);
-        var devices = new DeviceManager(_store, brokers, new TopicRegistry(), new RandomMachineSignals(), _time, NullLogger<DeviceManager>.Instance);
+        var devices = new DeviceManager(_store, _runs, brokers, new TopicRegistry(), new RandomMachineSignals(), _time, NullLogger<DeviceManager>.Instance);
         var broker = brokers.AddBroker("B2");
         Assert.Empty(store.Saved);
 
@@ -326,5 +327,74 @@ public class DeviceManagerTests
 
         Assert.Equal(50, _devices.GetAll().Select(d => d.BaseTopic).Distinct().Count());
         Assert.Equal(50, _store.Saved.Count);
+    }
+
+    // ---------- 生產紀錄 ----------
+
+    [Fact]
+    public void Each_production_is_recorded_from_start_to_finish()
+    {
+        var id = AddDevice();
+        Assert.Empty(_runs.Runs); // 待機不記錄
+
+        _devices.StartProduction(id);
+        _time.Advance(10);
+        _devices.RaiseAlarm(id, AlarmType.All[0]);
+        _devices.PauseProduction(id);
+        _time.Advance(5);
+        _devices.StartProduction(id);
+        _time.Advance(20);
+        _devices.FinishProduction(id);
+        _devices.FinishProduction(id); // 待機時再按一次不會多一筆
+
+        var run = Assert.Single(_runs.Runs);
+        Assert.Equal((ProductionSourceType.Itri, id, "CNC-01", ProductionEndReason.Completed), (run.SourceType, run.SourceId, run.SourceName, run.EndReason));
+        Assert.Equal((30, 30.0, 5.0, 1), (run.PartCount, run.ActiveSeconds, run.PausedSeconds, run.AlarmCount));
+        Assert.Equal(ProductionPauseReason.Manual, run.Events.Single(e => e.Type == ProductionEventType.Paused).Reason);
+
+        _devices.StartProduction(id);
+        Assert.Equal(2, _runs.Runs.Count);
+    }
+
+    [Fact]
+    public void Turning_off_the_device_pauses_the_run_as_power_off()
+    {
+        var id = AddDevice();
+        _devices.StartProduction(id);
+        _devices.PowerOff(id);
+
+        var run = Assert.Single(_runs.Runs);
+        Assert.Equal(ProductionRunStatus.Paused, run.Status);
+        Assert.Equal(ProductionPauseReason.PowerOff, run.Events[^1].Reason);
+    }
+
+    [Fact]
+    public void Deleting_a_device_ends_its_run_and_keeps_the_record()
+    {
+        var id = AddDevice();
+        _devices.StartProduction(id);
+        _time.Advance(8);
+        _devices.Remove(id);
+
+        var run = Assert.Single(_runs.Runs);
+        Assert.Equal((ProductionEndReason.DeviceDeleted, 8), (run.EndReason, run.PartCount));
+    }
+
+    [Fact]
+    public void A_run_continues_after_a_restart_without_counting_the_downtime()
+    {
+        var id = AddDevice();
+        _devices.StartProduction(id);
+        _time.Advance(10);
+        _devices.SaveAll();
+
+        _time.Advance(3600);
+        var restarted = NewManager();
+        _time.Advance(30);
+        restarted.CheckpointIfDue(_time.GetUtcNow());
+
+        var run = Assert.Single(_runs.Runs);
+        Assert.Equal((ProductionRunStatus.Running, 40, 40.0), (run.Status, run.PartCount, run.ActiveSeconds));
+        Assert.Single(run.Events);
     }
 }

@@ -190,6 +190,15 @@ public sealed class Device : ISource<DeviceSettings, ItriCnc>
         return true;
     }
 
+    /// <summary>目前的生產狀況，用於生產紀錄。警報不影響生產</summary>
+    public ProductionStatus ProductionAt(DateTimeOffset now) => new(
+        InProgress: State != ProductionState.Idle,
+        Pause: State != ProductionState.Paused ? null
+            : PublishEnabled ? ProductionPauseReason.Manual : ProductionPauseReason.PowerOff,
+        PartCountAt(now),
+        _program,
+        ActiveAlarm is { } alarm ? new ProductionAlarm(alarm.Code, alarm.Message) : null);
+
     // ---------- 警報 ----------
     // 警報與生產互相獨立：觸發或解除都不影響生產狀態與 PartCount
 
