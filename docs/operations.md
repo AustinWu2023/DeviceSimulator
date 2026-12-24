@@ -72,6 +72,7 @@ flowchart LR
 | `Telemetry:Influx:Database` | `TELEMETRY__INFLUX__DATABASE` | `device_simulator` | 不存在時自動建立，保留 30 天 |
 | `Assistant:Ollama:Url` | `ASSISTANT__OLLAMA__URL` | 空的 | AI 助理使用的 Ollama，例：`http://localhost:11434`。空的代表不啟用，部署環境不設定 |
 | `Assistant:Ollama:Model` | `ASSISTANT__OLLAMA__MODEL` | `qwen3.6:35b-a3b` | 必須支援 function calling |
+| `Observability:CaptureContent` | `OBSERVABILITY__CAPTURECONTENT` | `false` | 把 AI 助理的對話、API 的內容與歷史查詢的條件寫進追蹤，**只供本機開發**。環境不是 `Development`，或 OpenTelemetry 的接收位址不是本機時無效，日誌會說明原因。見 [development.md](development.md#查看查詢與回傳的內容) |
 | `Storage:KeysDirectory` | `STORAGE__KEYSDIRECTORY` | `data/keys` | 加密 MQTT 密碼與登入 Cookie 的金鑰（相對於 `/app`） |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | 同左 | | OpenTelemetry 的接收位址。有設定時才會送出日誌、指標與追蹤（包含資料庫查詢的 SQL，不含參數的值）；用 Aspire 啟動時會自動帶入，部署時預設不啟用。自訂的指標見[指標](#指標) |
 
@@ -107,7 +108,7 @@ QoS 是 0，`success` 代表已經送出，不保證 Broker 已收到。
 | `gen_ai.client.token.usage` | 指標 | 輸入與輸出的 token 數，以 `gen_ai.token.type` 區分 |
 | `assistant.question` | 追蹤 | 一次提問的完整過程，底下有排隊（`assistant.queue`）、每次呼叫模型（`chat <模型>`）與查詢資料（`execute_tool <工具>`）的耗時 |
 
-不包含問題、回答、查詢參數與使用者名稱。`gen_ai.*` 是 OpenTelemetry 仍在實驗階段的標準，更新 `Microsoft.Extensions.AI` 後名稱可能改變。
+預設不包含問題、回答與查詢參數，本機開發時可以[開啟](development.md#查看查詢與回傳的內容)；任何情況都不加上使用者名稱。`gen_ai.*` 是 OpenTelemetry 仍在實驗階段的標準，更新 `Microsoft.Extensions.AI` 後名稱可能改變。
 
 ## 帳號與登入
 

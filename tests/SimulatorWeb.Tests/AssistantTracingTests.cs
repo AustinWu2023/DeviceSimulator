@@ -14,7 +14,7 @@ namespace SimulatorWeb.Tests;
 /// <summary>AI 助理的追蹤與指標。使用真正的 Ollama 用戶端，只有 HTTP 回應是假的</summary>
 public sealed class AssistantTracingTests : ApiTest
 {
-    private const string CaptureContent = "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT";
+    private const string CaptureVariable = "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT";
 
     private readonly FakeOllama _ollama = new();
     private IChatClient? _client;
@@ -34,7 +34,7 @@ public sealed class AssistantTracingTests : ApiTest
         ActivitySource.AddActivityListener(listener);
         using var metrics = new MetricRecorder("DeviceSimulator.Assistant");
         // 即使有人用環境變數要求記錄內容，也不可以記錄
-        Environment.SetEnvironmentVariable(CaptureContent, "true");
+        Environment.SetEnvironmentVariable(CaptureVariable, "true");
         try
         {
             var service = Services.GetRequiredService<AssistantService>();
@@ -45,7 +45,7 @@ public sealed class AssistantTracingTests : ApiTest
         }
         finally
         {
-            Environment.SetEnvironmentVariable(CaptureContent, null);
+            Environment.SetEnvironmentVariable(CaptureVariable, null);
         }
     }
 

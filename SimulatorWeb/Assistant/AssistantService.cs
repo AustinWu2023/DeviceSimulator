@@ -6,6 +6,7 @@ using Microsoft.Extensions.AI;
 using OllamaSharp;
 using OllamaSharp.Models;
 using SimulatorWeb.Accounts;
+using SimulatorWeb.Observability;
 
 namespace SimulatorWeb.Assistant;
 
@@ -13,7 +14,8 @@ namespace SimulatorWeb.Assistant;
 /// 對話流程：把問題與可用的工具交給模型，執行它選的查詢，再請它整理成回答。
 /// 模型的輸出一律視為不可信，查詢都經過 <see cref="AssistantTools"/> 檢查權限。
 /// </summary>
-public sealed class AssistantService(IChatClient model, AssistantTools tools, UserManager users, TimeProvider time, ILogger<AssistantService> logger)
+public sealed class AssistantService(
+    IChatClient model, AssistantTools tools, UserManager users, TimeProvider time, ContentCapture capture, ILogger<AssistantService> logger)
 {
     public const int MaxToolCalls = 5;
     public const int MaxHistory = 10;
@@ -22,7 +24,7 @@ public sealed class AssistantService(IChatClient model, AssistantTools tools, Us
     private const int ContextTokens = 32768; // 10 次問答加上 5 次查詢結果
     private static readonly TimeSpan RenderInterval = TimeSpan.FromMilliseconds(50);
 
-    private readonly IChatClient _model = model.WithTelemetry();
+    private readonly IChatClient _model = model.WithTelemetry(capture);
     private readonly SemaphoreSlim _slots = new(MaxConcurrent);
     private readonly ConcurrentDictionary<Guid, bool> _asking = new();
 
@@ -62,6 +64,7 @@ public sealed class AssistantService(IChatClient model, AssistantTools tools, Us
             }
 
             trace = AssistantTracing.StartQuestion();
+            if (capture.Enabled) trace?.SetTag("assistant.question.text", exchange.Question);
             exchange.Status = _slots.CurrentCount == 0 ? "其他人正在使用，排隊中…" : "思考中…";
             onChange();
             using (AssistantTracing.StartQueue()) await _slots.WaitAsync(stop);
@@ -94,6 +97,7 @@ public sealed class AssistantService(IChatClient model, AssistantTools tools, Us
         }
         finally
         {
+            if (capture.Enabled) trace?.SetTag("assistant.answer.text", exchange.Answer);
             trace?.Dispose();
             if (hasSlot) _slots.Release();
             if (locked) _asking.TryRemove(userId, out _);

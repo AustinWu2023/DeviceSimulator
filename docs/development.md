@@ -62,6 +62,30 @@ dotnet user-secrets set "Assistant:Ollama:Url" "http://localhost:11434" --projec
 - 用完可以執行 `ollama stop <模型>` 立即釋放記憶體，否則閒置 5 分鐘後自動釋放。
 - 設計與安全見 [ai-assistant-design.md](ai-assistant-design.md)。
 
+### 查看查詢與回傳的內容
+
+儀表板預設只有耗時與筆數。想看使用者查詢什麼、網站回傳什麼時，在本機開啟後重新啟動：
+
+```bash
+dotnet user-secrets set "Observability:CaptureContent" true --project SimulatorWeb
+```
+
+在儀表板的「追蹤」點開一筆，再點其中一列查看：
+
+| 追蹤 | 內容 |
+|---|---|
+| `assistant.question` | `assistant.question.text` 問題、`assistant.answer.text` 回答 |
+| `chat <模型>` | `gen_ai.input.messages`、`gen_ai.output.messages`：完整的對話、使用的工具與參數、查到的資料 |
+| API 的請求 | `api.request.query`、`api.request.body`、`api.response.body` |
+| `query production_runs.*`、`query telemetry.*` | `query.*`：生產紀錄與數據趨勢的查詢條件（設備、時間範圍等），以及筆數 `query.result.count` |
+
+- 看 AI 助理的對話時，點追蹤旁的 ✨ 圖示，會依序列出問題、使用的工具、查到的資料與回答。
+- 網頁直接在伺服器內取得資料，不經過 API，所以歷史查詢另外記錄。每秒更新的設備狀態不記錄；「生產紀錄」頁開著時，每 10 秒更新會多一筆。
+- 登入與帳號管理的 API 完全不記錄內容。其他 API 名稱含 `password`、`secret`、`token` 的欄位顯示為 `***`；每項內容最多保留 4096 字，超過 1 MB 不記錄。
+- 只有環境是 `Development`，而且 OpenTelemetry 的接收位址在本機時有效。部署的 dev 環境也是 `Development`，所以兩個條件都要檢查。
+- 新增會回傳密碼的 API 時，欄位名稱要包含上面的字，或加進 `ApiContentMiddleware` 的排除清單。
+- 關閉：`dotnet user-secrets remove "Observability:CaptureContent" --project SimulatorWeb`，再重新啟動。
+
 ### 注意事項
 
 - 訂閱專用 Broker 的訊息（不需安裝 mosquitto）：`docker exec $(docker ps -qf 'name=^mqtt-[a-z]{8}$') mosquitto_sub -t '#' -v`
@@ -210,6 +234,7 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 │  ├─ Program.cs                # 註冊各模組、Blazor、FastEndpoints、Swagger
 │  ├─ Accounts/                 # Cookie 登入與權限規則（Policies.cs）
 │  ├─ Assistant/                # AI 助理：對話流程、查詢工具與防護（選用）
+│  ├─ Observability/            # 把查詢與回傳的內容寫進追蹤（選用，只供本機開發）
 │  ├─ Components/               # Blazor Web UI（Pages、Layout、Shared）
 │  ├─ Endpoints/                # FastEndpoints REST API
 │  └─ wwwroot/                  # CSS、JS

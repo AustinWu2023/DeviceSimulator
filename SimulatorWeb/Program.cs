@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Authentication;
 using SimulatorWeb.Accounts;
 using SimulatorWeb.Assistant;
 using SimulatorWeb.Components;
+using SimulatorWeb.Observability;
 using MqttBrokerManagement;
 using PlcSimulator;
 
@@ -44,6 +45,9 @@ builder.Services.AddAccountAuthentication();
 // AI 助理（選用，沒有設定 Ollama 時不啟用）
 builder.Services.AddAssistant(builder.Configuration);
 
+// 內容記錄（選用，只供本機開發）。必須在設備數據與資料庫之後註冊
+builder.Services.AddContentCapture(builder.Configuration, builder.Environment);
+
 // REST API（FastEndpoints）+ Swagger 文件
 builder.Services.AddFastEndpoints()
     .SwaggerDocument(o =>
@@ -76,6 +80,9 @@ app.UseRouting();
 // 沒有設定權限的網址都要登入。Swagger 沒有自己的路由，也由這裡擋下，所以必須在它之前
 app.UseAuthentication();
 app.UseAuthorization();
+
+// 有開啟時，把 API 收到與回傳的內容寫進追蹤
+app.UseContentCapture();
 
 app.UseAntiforgery();
 app.MapStaticAssets().AllowAnonymous(); // .NET 9+：靜態檔帶指紋與壓縮
