@@ -64,6 +64,9 @@ public sealed class MqttBrokerManager : IAsyncDisposable
     private readonly CancellationToken _appStopping;
     private bool _started;
 
+    /// <summary>發送與連線的指標，由各模組的背景發送共用</summary>
+    internal MqttMetrics Metrics { get; }
+
     public MqttBrokerManager(IOptions<MqttSettings> settings, IDefinitionStore<BrokerDefinition> store,
         IHostApplicationLifetime lifetime, ILoggerFactory loggerFactory)
     {
@@ -76,6 +79,7 @@ public sealed class MqttBrokerManager : IAsyncDisposable
         _clientIdPrefix = settings.Value.ClientIdPrefix;
         _systemBroker = Broker.FromSettings(settings.Value);
         _userBrokers = [.. _store.Load().Select(Broker.Restore)];
+        Metrics = new MqttMetrics(() => GetAll().Select(b => (b.Name, b.IsConnected)));
     }
 
     /// <summary>開始連線所有 MQTT（由 Worker 啟動時呼叫）</summary>
@@ -202,7 +206,7 @@ public sealed class MqttBrokerManager : IAsyncDisposable
     {
         Disconnect(broker.Id);
         var connection = new MqttBrokerConnection(broker.ToDefinition(), _clientIdPrefix,
-            _loggerFactory.CreateLogger<MqttBrokerConnection>(), _appStopping);
+            _loggerFactory.CreateLogger<MqttBrokerConnection>(), Metrics, _appStopping);
         _connections[broker.Id] = connection;
         connection.Start();
     }
@@ -255,5 +259,6 @@ public sealed class MqttBrokerManager : IAsyncDisposable
             _connections.Clear();
         }
         foreach (var c in all) await c.DisposeAsync();
+        Metrics.Dispose();
     }
 }

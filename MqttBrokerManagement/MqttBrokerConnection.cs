@@ -17,14 +17,17 @@ internal sealed class MqttBrokerConnection : IAsyncDisposable
     private readonly CancellationTokenSource _cts;
     private readonly CancellationToken _stopping;
     private readonly ILogger _logger;
+    private readonly MqttMetrics _metrics;
     private int _connecting; // 0/1，避免同時跑兩個重連迴圈
     private volatile IMqttClient _client; // 每次連線都換新的
     private DateTimeOffset? _connectedSince;
 
-    public MqttBrokerConnection(BrokerDefinition definition, string clientIdPrefix, ILogger logger, CancellationToken appStopping)
+    public MqttBrokerConnection(BrokerDefinition definition, string clientIdPrefix, ILogger logger,
+        MqttMetrics metrics, CancellationToken appStopping)
     {
         Definition = definition;
         _logger = logger;
+        _metrics = metrics;
         _cts = CancellationTokenSource.CreateLinkedTokenSource(appStopping);
         _stopping = _cts.Token;
         _options = BuildOptions(definition, clientIdPrefix);
@@ -42,6 +45,7 @@ internal sealed class MqttBrokerConnection : IAsyncDisposable
             {
                 LastError = $"連線中斷：{e.Reason}";
                 _logger.LogWarning("[MQTT:{Name}] 連線中斷：{Reason}", Definition.Name, e.Reason);
+                _metrics.ConnectionLost(Definition.Name);
                 Start();
             }
             return Task.CompletedTask;
@@ -153,7 +157,9 @@ internal sealed class MqttBrokerConnection : IAsyncDisposable
         LastError = error;
         _logger.LogWarning("[MQTT:{Name}] {Error}", Definition.Name, error);
         stalled.Dispose();
-        if (!_stopping.IsCancellationRequested) Start();
+        if (_stopping.IsCancellationRequested) return;
+        _metrics.ConnectionLost(Definition.Name);
+        Start();
     }
 
     private static MqttClientOptions BuildOptions(BrokerDefinition d, string clientIdPrefix)

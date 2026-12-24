@@ -27,6 +27,19 @@ public class TelemetryWriterTests
     }
 
     [Fact]
+    public void Queue_length_and_dropped_entries_are_reported_as_metrics()
+    {
+        using var metrics = new MetricRecorder("DeviceSimulator.Telemetry");
+        using var queue = new TelemetryQueue(3);
+        for (var i = 0; i < 5; i++) queue.Record(Entry(i));
+        metrics.Observe();
+
+        // 其他測試的佇列也會列入，只確認有這個佇列的數值
+        Assert.Contains(3, metrics.Find("device_simulator.telemetry.queue.length"));
+        Assert.True(metrics.Find("device_simulator.telemetry.dropped").Sum() >= 2);
+    }
+
+    [Fact]
     public async Task Failed_data_is_kept_and_written_after_recovery()
     {
         var queue = new TelemetryQueue();

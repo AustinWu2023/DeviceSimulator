@@ -69,7 +69,9 @@ dotnet user-secrets set "Assistant:Ollama:Url" "http://localhost:11434" --projec
 - 專用的資料庫存在 Docker volume `device-simulator-aspire-postgres`，刪掉它即可從頭開始。密碼自動產生，由 Aspire 存在 `~/.aspire/secrets/`。**在網頁上自行新增的 MQTT 連線也會照常連線與發送**，不會改成本機 Broker。
 - `SimulatorWeb/data/` 有舊的 JSON 存檔時，會匯入第一個使用的資料庫並改名保留，之後不會再匯入其他資料庫。
 - 出現 `DNX could not restore or run aspire.cli` 時，代表 `PATH` 上的 `dotnet` 不是 .NET 10。
-- 儀表板的「追蹤」可以看到每次資料庫查詢的時間與 SQL（只有參數代號，沒有實際的值），「計量」可以看到連線數等數值。
+- 儀表板的「追蹤」可以看到每次資料庫查詢的時間與 SQL（只有參數代號，沒有實際的值），「計量」可以看到資料庫連線數，以及 MQTT 發送次數、耗時與連線狀態（見 [operations.md](operations.md#指標)）。
+- 使用 AI 助理時，「追蹤」中的 `assistant.question` 可以看到一次提問的時間花在排隊、模型還是查詢資料。
+- 新增指標或追蹤時，`Meter`、`ActivitySource` 的名稱以 `DeviceSimulator.` 開頭就會自動收集。標籤不要用設備 Id 或 Topic，設備多時資料量會暴增。
 - 網站的健康檢查不包含資料庫：資料庫短暫斷線時模擬與發送仍會繼續，請看 `postgres` 的狀態。
 - 啟動的服務、port 與 Broker 設定在 `DeviceSimulator.AppHost/`（`AppHost.cs`、`mosquitto.conf`）。
 - Aspire 只用於本機開發，部署仍使用 Docker Compose（見 [deploy.md](deploy.md)）。
