@@ -116,7 +116,7 @@ docker build -t mockcncserver:dev .
 docker compose -p mockcnc-dev -f docker-compose.yml -f docker-compose.dev.yml up -d
 ```
 
-**預期結果**：資料庫顯示 `Healthy`，網站顯示 `Container mockcnc-dev  Started`。第一次會下載 PostgreSQL 映像。更新版本時會自動換掉舊容器，設備資料會保留。
+**預期結果**：資料庫顯示 `Healthy`，網站顯示 `Container mockcnc-dev  Started`。第一次會下載 PostgreSQL 與 Mosquitto 映像。更新版本時會自動換掉舊容器，設備資料會保留。
 
 ## 步驟 6：驗證
 
@@ -183,9 +183,9 @@ MQTT 連線：已連線 / 未連線（原因）
 
 ## 修改 MQTT 設定
 
-預設連線到 `envs/dev.env` 指定的 Broker。要連到其他 Broker，建議在網頁的「MQTT 連線」頁新增，不用修改檔案。
+預設連線到 `envs/dev.env` 指定的 Broker，也就是一併啟動的 `mosquitto` 容器，只有同一個 compose 的容器連得到。要連到其他 Broker，建議在網頁的「MQTT 連線」頁新增，不用修改檔案。
 
-必須更換預設連線時，修改 `SimulatorWeb/envs/dev.env` 後重新執行步驟 5。該檔案在版本控制中，請勿把個人設定或密碼 commit 上去。
+必須更換預設連線時，修改 `SimulatorWeb/envs/dev.env` 後重新執行步驟 5。Broker 在這台機器上時，Docker Desktop 的主機名稱是 `host.docker.internal`，不可填 `localhost`。該檔案在版本控制中，請勿把個人設定或密碼 commit 上去。
 
 ## 停止與還原
 

@@ -56,7 +56,7 @@ public sealed class Broker
         return broker;
     }
 
-    /// <summary>由設定檔（appsettings / 環境變數）建立系統預設連線，內容以設定檔為準，不做驗證</summary>
+    /// <summary>由設定檔（appsettings / 環境變數）建立系統預設連線，內容以設定檔為準，主機與 port 在啟動時檢查</summary>
     public static Broker FromSettings(MqttSettings s) => new(SystemId, default)
     {
         Name = "預設（設定檔）",

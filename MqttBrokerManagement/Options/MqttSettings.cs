@@ -3,6 +3,8 @@ namespace MqttBrokerManagement;
 
 public sealed class MqttSettings
 {
+    public const string Section = "MQTT";
+
     public string Host { get; init; } = "";
     public int Port { get; init; } = 1883;
     /// <summary>MQTT Client Id 的前綴，後面會加上隨機字串避免重複，所有連線共用</summary>
