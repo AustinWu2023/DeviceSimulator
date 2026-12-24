@@ -18,6 +18,9 @@ public static class Extensions
     /// <summary>Npgsql 內建的追蹤與計量名稱，不需要另外安裝套件</summary>
     private const string PostgresTelemetry = "Npgsql";
 
+    /// <summary>本專案自訂的指標與追蹤，例：DeviceSimulator.Mqtt。新增時沿用這個開頭就會自動收集</summary>
+    private const string SimulatorTelemetry = "DeviceSimulator.*";
+
     public static TBuilder AddServiceDefaults<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
         builder.Services.AddHealthChecks()
@@ -34,11 +37,11 @@ public static class Extensions
 
         builder.Services.AddOpenTelemetry()
             .WithMetrics(metrics => metrics
-                .AddMeter(PostgresTelemetry)
+                .AddMeter(PostgresTelemetry, SimulatorTelemetry)
                 .AddAspNetCoreInstrumentation()
                 .AddRuntimeInstrumentation())
             .WithTracing(tracing => tracing
-                .AddSource(builder.Environment.ApplicationName, PostgresTelemetry)
+                .AddSource(builder.Environment.ApplicationName, PostgresTelemetry, SimulatorTelemetry)
                 .AddAspNetCoreInstrumentation(options =>
                     // 健康檢查會定期呼叫，不列入追蹤
                     options.Filter = context =>

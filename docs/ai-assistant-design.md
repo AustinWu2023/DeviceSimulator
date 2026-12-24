@@ -145,6 +145,7 @@ sequenceDiagram
 | 資料外流 | 模型在自己的電腦上執行，問題與資料不會送到外部服務 |
 | 模型被誤導 | 見[防止 prompt injection](#防止-prompt-injection) |
 | 日誌 | 記錄誰使用了哪些工具、耗時與是否失敗，不記錄對話內容 |
+| 追蹤與指標 | 啟用 OpenTelemetry 時記錄每次呼叫模型的耗時與 token 數，不包含對話內容、查詢參數與使用者，也不能用環境變數開啟。見 [operations.md](operations.md#指標) |
 | Ollama 沒有登入機制 | 連得到它的人都能使用。只開放給網站所在的主機，不要開放到整個網路 |
 
 ## 設定

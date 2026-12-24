@@ -16,6 +16,7 @@
 |---|---|---|
 | `Device` | `ItriCncSimulator/Simulation/Device.cs` | 設備實體（充血模型）：生產狀態機、PartCount 累加、警報、發送排程、產生要發送的資料、名稱 / 前綴 / 間隔的驗證 |
 | `DeviceManager` | `ItriCncSimulator/Simulation/DeviceManager.cs` | 協調者，繼承 `SourceManager`：提供快照給 UI / API、生產與警報操作 |
+| `MqttMetrics` | `MqttBrokerManagement/MqttMetrics.cs` | 發送與連線的指標，由 `PublishWorker` 與 MQTT 連線回報，見 [operations.md](operations.md#指標) |
 | `PublishWorker` | `MqttBrokerManagement/PublishWorker.cs` | 背景發送的共用流程（Template Method）：每 200ms 取出到期的資料，透過 MqttBrokerManager 發送，再回報結果、定期存檔 |
 | `SourceManager` | `MqttBrokerManagement/SourceManager.cs` | 各模組 Manager 的共用流程（Template Method）：執行緒安全（lock）、新增 / 編輯 / 刪除、Topic 不可重複、自動命名、取出到期的資料、定期存檔與失敗重試。設備實體與設定實作 `ISource`、`ISourceSettings` |
 | `ItriPublishWorker` | `ItriCncSimulator/ItriPublishWorker.cs` | 繼承 `PublishWorker`，發送 ITRI 設備的資料 |

@@ -22,6 +22,7 @@ public sealed class AssistantService(IChatClient model, AssistantTools tools, Us
     private const int ContextTokens = 32768; // 10 次問答加上 5 次查詢結果
     private static readonly TimeSpan RenderInterval = TimeSpan.FromMilliseconds(50);
 
+    private readonly IChatClient _model = model.WithTelemetry();
     private readonly SemaphoreSlim _slots = new(MaxConcurrent);
     private readonly ConcurrentDictionary<Guid, bool> _asking = new();
 
@@ -37,6 +38,7 @@ public sealed class AssistantService(IChatClient model, AssistantTools tools, Us
         var elapsed = Stopwatch.StartNew();
         var userId = Guid.Empty;
         var (locked, hasSlot) = (false, false);
+        Activity? trace = null;
         using var timeout = new CancellationTokenSource();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(stop, timeout.Token);
         try
@@ -59,9 +61,10 @@ public sealed class AssistantService(IChatClient model, AssistantTools tools, Us
                 return;
             }
 
+            trace = AssistantTracing.StartQuestion();
             exchange.Status = _slots.CurrentCount == 0 ? "其他人正在使用，排隊中…" : "思考中…";
             onChange();
-            await _slots.WaitAsync(stop);
+            using (AssistantTracing.StartQueue()) await _slots.WaitAsync(stop);
             hasSlot = true;
             timeout.CancelAfter(Timeout);
             exchange.Status = "思考中…";
@@ -75,19 +78,23 @@ public sealed class AssistantService(IChatClient model, AssistantTools tools, Us
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
             exchange.Stopped = true;
+            trace?.SetTag("assistant.stopped", true);
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested)
         {
             exchange.Error = "回答花費的時間太長，已停止。請縮小範圍再問一次。";
+            trace?.SetStatus(ActivityStatusCode.Error, "回答逾時");
             logger.LogWarning("[AI] 回答逾時（{Timeout} 秒）", Timeout.TotalSeconds);
         }
         catch (Exception ex)
         {
             exchange.Error = "AI 助理暫時無法使用，請稍後再試。設備與其他功能不受影響。";
+            trace?.SetStatus(ActivityStatusCode.Error, ex.GetType().Name);
             logger.LogError(ex, "[AI] 無法取得回答");
         }
         finally
         {
+            trace?.Dispose();
             if (hasSlot) _slots.Release();
             if (locked) _asking.TryRemove(userId, out _);
             exchange.Running = false;
@@ -124,10 +131,13 @@ public sealed class AssistantService(IChatClient model, AssistantTools tools, Us
                     messages.Add(ToolMessage(call, "已達查詢次數上限，請用現有的資料回答"));
                     continue;
                 }
-                var label = allowed.FirstOrDefault(t => t.Function.Name == call.Name)?.Label;
+                var tool = allowed.FirstOrDefault(t => t.Function.Name == call.Name);
+                var label = tool?.Label;
                 exchange.Status = label is null ? "思考中…" : $"正在查詢{label}…";
                 onChange();
+                using var toolTrace = AssistantTracing.StartTool(tool?.Function.Name);
                 var result = await tools.ExecuteAsync(user, call, ct);
+                toolTrace?.SetTag("assistant.tool.has_data", result.Data is not null);
                 if (result.Data is { } data) exchange.Add(new(data, time.GetUtcNow()));
                 messages.Add(ToolMessage(call, result.Text));
             }
@@ -150,7 +160,7 @@ public sealed class AssistantService(IChatClient model, AssistantTools tools, Us
 
         var calls = new List<FunctionCallContent>();
         var sinceRender = Stopwatch.StartNew();
-        await foreach (var update in model.GetStreamingResponseAsync(messages, options, ct))
+        await foreach (var update in _model.GetStreamingResponseAsync(messages, options, ct))
         {
             calls.AddRange(update.Contents.OfType<FunctionCallContent>());
             if (update.Text.Length == 0) continue;

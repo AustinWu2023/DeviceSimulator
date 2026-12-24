@@ -73,13 +73,39 @@ flowchart LR
 | `Assistant:Ollama:Url` | `ASSISTANT__OLLAMA__URL` | 空的 | AI 助理使用的 Ollama，例：`http://localhost:11434`。空的代表不啟用，部署環境不設定 |
 | `Assistant:Ollama:Model` | `ASSISTANT__OLLAMA__MODEL` | `qwen3.6:35b-a3b` | 必須支援 function calling |
 | `Storage:KeysDirectory` | `STORAGE__KEYSDIRECTORY` | `data/keys` | 加密 MQTT 密碼與登入 Cookie 的金鑰（相對於 `/app`） |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | 同左 | | OpenTelemetry 的接收位址。有設定時才會送出日誌、指標與追蹤（包含資料庫查詢的 SQL，不含參數的值）；用 Aspire 啟動時會自動帶入，部署時預設不啟用 |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | 同左 | | OpenTelemetry 的接收位址。有設定時才會送出日誌、指標與追蹤（包含資料庫查詢的 SQL，不含參數的值）；用 Aspire 啟動時會自動帶入，部署時預設不啟用。自訂的指標見[指標](#指標) |
 
 - `MQTT:Host`、`MQTT:Port` 與三個 `IntervalMs`（1000～3600000）在啟動時檢查，不正確就停止啟動，並在日誌說明原因。
 - 設定檔中的 MQTT 是**預設連線**，畫面與 API 都無法修改或刪除，要改請改設定後重啟。
 - 其他 MQTT 連線在「MQTT 連線」頁或 `/api/mqtt-brokers` 新增，存在資料庫，密碼會加密。
 - 資料庫密碼預設為 `device_simulator`，只有同一個 compose 的容器連得到。要更換請在**第一次啟動前**設定環境變數 `POSTGRES_PASSWORD`；資料庫建立後再改這個變數不會更新密碼，網站會連不上。
 - 舊版的 JSON 存檔位置（`Storage:BrokersFile`、`DevicesDirectory`、`DevicesFile`、`CurrentLoopsFile`、`PlcsFile`）仍可設定，只在第一次啟動匯入時使用。
+
+## 指標
+
+設定 `OTEL_EXPORTER_OTLP_ENDPOINT` 後，除了 HTTP、.NET 與 PostgreSQL 的指標，還會送出：
+
+| 名稱 | 標籤 | 說明 |
+|---|---|---|
+| `device_simulator.publish.count` | `module`、`broker`、`result` | 設備發送的次數。`result` 為 `success`、`failed`，或 `skipped`（尚未連線，沒有嘗試發送） |
+| `device_simulator.publish.duration` | `module`、`broker`、`result` | 一台設備發送一次的秒數，不含略過的 |
+| `device_simulator.publish.cycle.duration` | `module` | 一輪發送的秒數，包含存檔。經常超過 0.2 秒代表發送開始落後 |
+| `device_simulator.mqtt.connection.up` | `broker` | 1 已連線，0 未連線 |
+| `device_simulator.mqtt.connection.lost` | `broker` | 已連線後中斷並重新連線的次數 |
+| `device_simulator.telemetry.queue.length` | | 等待寫入 InfluxDB 的筆數，最多 5 萬。持續增加代表寫入跟不上或 InfluxDB 中斷。有設定 InfluxDB 才有 |
+| `device_simulator.telemetry.dropped` | | 佇列已滿而丟棄的筆數，大於 0 代表設備數據有遺失。有設定 InfluxDB 才有 |
+
+QoS 是 0，`success` 代表已經送出，不保證 Broker 已收到。
+
+啟用 AI 助理時，還會送出：
+
+| 名稱 | 種類 | 說明 |
+|---|---|---|
+| `gen_ai.client.operation.duration` | 指標 | 每次呼叫模型的秒數 |
+| `gen_ai.client.token.usage` | 指標 | 輸入與輸出的 token 數，以 `gen_ai.token.type` 區分 |
+| `assistant.question` | 追蹤 | 一次提問的完整過程，底下有排隊（`assistant.queue`）、每次呼叫模型（`chat <模型>`）與查詢資料（`execute_tool <工具>`）的耗時 |
+
+不包含問題、回答、查詢參數與使用者名稱。`gen_ai.*` 是 OpenTelemetry 仍在實驗階段的標準，更新 `Microsoft.Extensions.AI` 後名稱可能改變。
 
 ## 帳號與登入
 

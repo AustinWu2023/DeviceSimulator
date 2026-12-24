@@ -122,6 +122,7 @@ public sealed class PublishWorkerTests : IAsyncLifetime
     public async Task A_stalled_broker_times_out_and_does_not_block_the_others()
     {
         // 接受連線後就不再讀取資料的 Broker，送出的資料塞滿緩衝區後會卡住
+        using var metrics = new MetricRecorder("DeviceSimulator.Mqtt");
         using var stalled = new TcpListener(IPAddress.Loopback, 0);
         stalled.Start();
         var accepted = new ConcurrentBag<TcpClient>();
@@ -149,7 +150,50 @@ public sealed class PublishWorkerTests : IAsyncLifetime
         await WaitUntil(() => accepted.Count > 1); // 換新的連線重連
         await worker.StopAsync(CancellationToken.None);
 
+        Assert.NotEmpty(metrics.Find("device_simulator.publish.count", ("broker", "stalled"), ("result", "failed")));
+        Assert.Equal([1], metrics.Find("device_simulator.mqtt.connection.lost", ("broker", "stalled")));
         foreach (var client in accepted) client.Dispose();
+    }
+
+    [Fact]
+    public async Task Publish_results_and_connection_state_are_reported_as_metrics()
+    {
+        using var metrics = new MetricRecorder("DeviceSimulator.Mqtt");
+        await using var brokers = NewManager(_port);
+        var offline = brokers.Add(new BrokerInput($"offline-{_port}", "127.0.0.1", FreePort(), null, null, false, "")).Broker!;
+        var online = brokers.Add(new BrokerInput($"online-{_port}", "127.0.0.1", _port, null, null, false, "")).Broker!;
+        brokers.Start();
+        await WaitUntil(() => brokers.IsConnected(online.Id));
+        var worker = new MetricWorker(brokers, $"模組-{_port} ", [offline.Id, online.Id]);
+
+        await worker.StartAsync(CancellationToken.None);
+        await WaitUntil(() => metrics.Find("device_simulator.publish.cycle.duration", ("module", $"模組-{_port}")).Count > 0);
+        await worker.StopAsync(CancellationToken.None);
+        metrics.Observe();
+
+        var module = ("module", (object)$"模組-{_port}");
+        Assert.NotEmpty(metrics.Find("device_simulator.publish.count", module, ("broker", online.Name), ("result", "success")));
+        Assert.NotEmpty(metrics.Find("device_simulator.publish.duration", module, ("broker", online.Name), ("result", "success")));
+        Assert.NotEmpty(metrics.Find("device_simulator.publish.count", module, ("broker", offline.Name), ("result", "skipped")));
+        Assert.Empty(metrics.Find("device_simulator.publish.duration", module, ("broker", offline.Name)));
+        Assert.Equal([1], metrics.Find("device_simulator.mqtt.connection.up", ("broker", online.Name)));
+        Assert.Equal([0], metrics.Find("device_simulator.mqtt.connection.up", ("broker", offline.Name)));
+    }
+
+    [Fact]
+    public async Task A_lost_connection_is_counted_once()
+    {
+        using var metrics = new MetricRecorder("DeviceSimulator.Mqtt");
+        await using var brokers = NewManager(FreePort());
+        var broker = brokers.Add(new BrokerInput($"lost-{_port}", "127.0.0.1", _port, null, null, false, "")).Broker!;
+        brokers.Start();
+        await WaitUntil(() => brokers.IsConnected(broker.Id));
+        var since = brokers.Get(broker.Id)!.ConnectedSince;
+
+        foreach (var client in await _server.GetClientsAsync()) await client.DisconnectAsync();
+        await WaitUntil(() => brokers.Get(broker.Id)!.ConnectedSince is { } now && now != since);
+
+        Assert.Equal([1], metrics.Find("device_simulator.mqtt.connection.lost", ("broker", broker.Name)));
     }
 
     private static MqttBrokerManager NewManager(int port, string clientIdPrefix = "mock-") => new(
@@ -210,6 +254,23 @@ public sealed class PublishWorkerTests : IAsyncLifetime
             else if (error is null) Interlocked.Increment(ref _healthySent);
         }
 
+        protected override void CheckpointIfDue(DateTimeOffset now) { }
+        protected override void SaveAll() { }
+    }
+
+    private sealed record MetricJob(Guid Broker) : PublishJob(Guid.NewGuid(), Broker, "dev")
+    {
+        public override IEnumerable<(string Topic, object Payload)> GetMessages() => [("dev/a", 1)];
+    }
+
+    /// <summary>每次對每個 Broker 各發送一次</summary>
+    private sealed class MetricWorker(MqttBrokerManager brokers, string module, Guid[] targets)
+        : PublishWorker<MetricJob>(brokers, new MemorySink(), TimeProvider.System, NullLogger.Instance)
+    {
+        protected override string ModuleName => module;
+        protected override int CountSources() => targets.Length;
+        protected override IReadOnlyList<MetricJob> TakeDueMessages(DateTimeOffset now) => [.. targets.Select(t => new MetricJob(t))];
+        protected override void ReportPublished(MetricJob job, DateTimeOffset at, string? error) { }
         protected override void CheckpointIfDue(DateTimeOffset now) { }
         protected override void SaveAll() { }
     }
