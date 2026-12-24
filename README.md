@@ -44,20 +44,8 @@ make ENV=dev VERSION=0.0.1 build
 make ENV=dev VERSION=0.0.1 up
 ```
 
-開啟 `http://<host>:9200`，戰情看板不用登入就能看。其他頁面請用[預設帳號](#預設帳號)登入。到 ITRI CNC 頁開啟範例設備的「發送」即可；也可以到 ITRI CNC 頁按「＋ 新增設備」→「開始」。
+開啟 `http://<host>:9200`，戰情看板不用登入就能看。其他頁面請用[預設帳號](docs/authentication-design.md#預設帳號)登入。到 ITRI CNC 頁開啟範例設備的「發送」即可；也可以到 ITRI CNC 頁按「＋ 新增設備」→「開始」。
 停止：`make ENV=dev VERSION=0.0.1 down`。本機開發可用 Aspire 啟動網站，資料庫與 Broker 會連到你已有的服務，沒有設定時自動啟動，請見 [docs/development.md](docs/development.md)。
-
-## 預設帳號
-
-第一次啟動時自動建立，首次登入必須修改密碼（至少 8 個字元）：
-
-| 帳號 | 初始密碼 | 角色 | 可以使用 |
-|---|---|---|---|
-| 不用登入 | – | 訪客 | 戰情看板 |
-| `engineer` | `1234` | 設備工程師 | 戰情看板、設備、MQTT 連線、API 文件 |
-| `admin` | `1234` | 管理員 | 全部，包含歷史數據與帳號管理 |
-
-部署後請立刻登入並修改兩個帳號的密碼，改完之前連得到網站的人都能登入。忘記密碼時見 [docs/operations.md](docs/operations.md#帳號與登入)。
 
 ## 文件
 
