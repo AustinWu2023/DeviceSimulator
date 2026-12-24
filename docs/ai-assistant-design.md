@@ -144,8 +144,8 @@ sequenceDiagram
 |---|---|
 | 資料外流 | 模型在自己的電腦上執行，問題與資料不會送到外部服務 |
 | 模型被誤導 | 見[防止 prompt injection](#防止-prompt-injection) |
-| 日誌 | 記錄誰使用了哪些工具、耗時與是否失敗，不記錄對話內容 |
-| 追蹤與指標 | 啟用 OpenTelemetry 時記錄每次呼叫模型的耗時與 token 數，不包含對話內容、查詢參數與使用者，也不能用環境變數開啟。見 [operations.md](operations.md#指標) |
+| 日誌 | 記錄誰使用了哪些工具、耗時與是否失敗，任何情況都不記錄對話內容 |
+| 追蹤與指標 | 啟用 OpenTelemetry 時記錄每次呼叫模型的耗時與 token 數，預設不包含對話內容與查詢參數。只有本機開發可以用 `Observability:CaptureContent` 開啟，部署環境誤設也無效；`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` 不會影響它。見 [operations.md](operations.md#指標) |
 | Ollama 沒有登入機制 | 連得到它的人都能使用。只開放給網站所在的主機，不要開放到整個網路 |
 
 ## 設定
@@ -180,7 +180,7 @@ sequenceDiagram
 | 被騙的模型 | 假的模型要求沒有權限或不存在的工具、帶入惡意參數，確認拿不到資料；名稱中的控制標記失效；回答中的 HTML 只顯示成文字 |
 | 工具 | 用真正的資料庫檢查結果，產量統計和生產紀錄一致 |
 | 對話流程 | 用假的模型測試，CI 不需要 Ollama：逾時、停止、排隊、超過次數、沒有查詢就回答 |
-| 追蹤與指標 | 用真正的 OllamaSharp 接假的 HTTP 回應（`AssistantTracingTests`）：一次提問只有一個追蹤、token 數正確；即使用環境變數要求記錄內容，也不會出現問題、回答、查詢參數與使用者 |
+| 追蹤與指標 | 用真正的 OllamaSharp 接假的 HTTP 回應（`AssistantTracingTests`）：一次提問只有一個追蹤、token 數正確；預設不會出現問題、回答、查詢參數與使用者。`ContentCaptureTests` 檢查開啟的條件與記錄的內容 |
 | 模型的正確率 | `AssistantModelTests` 的 33 題，只在本機手動執行。攻擊有一題成功就失敗 |
 
 新增工具時要在 `AssistantTests` 列出它的權限，否則測試會失敗，和新增 API 相同。

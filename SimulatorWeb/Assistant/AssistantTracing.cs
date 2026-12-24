@@ -1,11 +1,12 @@
 using System.Diagnostics;
 using Microsoft.Extensions.AI;
+using SimulatorWeb.Observability;
 
 namespace SimulatorWeb.Assistant;
 
 /// <summary>
 /// AI 助理的追蹤與指標，由 ServiceDefaults 依名稱「DeviceSimulator.*」收集。
-/// 一次提問是一個追蹤，底下是每次呼叫模型與查詢資料的耗時。不記錄對話內容、查詢參數與使用者。
+/// 一次提問是一個追蹤，底下是每次呼叫模型與查詢資料的耗時。不記錄使用者；對話內容與查詢參數只在開啟 <see cref="ContentCapture"/> 時記錄。
 /// </summary>
 internal static class AssistantTracing
 {
@@ -14,9 +15,9 @@ internal static class AssistantTracing
     private static readonly ActivitySource Source = new(SourceName);
 
     /// <summary>記錄每次呼叫模型的耗時、token 數與錯誤（OpenTelemetry 的 GenAI 標準名稱 gen_ai.*）</summary>
-    public static IChatClient WithTelemetry(this IChatClient model) => model.AsBuilder()
-        // 明確關閉：預設值會受環境變數 OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT 影響
-        .UseOpenTelemetry(sourceName: SourceName, configure: c => c.EnableSensitiveData = false)
+    public static IChatClient WithTelemetry(this IChatClient model, ContentCapture capture) => model.AsBuilder()
+        // 明確指定：預設值會受環境變數 OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT 影響
+        .UseOpenTelemetry(sourceName: SourceName, configure: c => c.EnableSensitiveData = capture.Enabled)
         .Build();
 
     /// <summary>開始一次提問，每次都是獨立的追蹤</summary>

@@ -15,8 +15,9 @@ public sealed class ObservabilityTests
     [InlineData("DeviceSimulator.Mqtt", true)]
     [InlineData("DeviceSimulator.Telemetry", true)]
     [InlineData("DeviceSimulator.Assistant", true)]
+    [InlineData("Microsoft.AspNetCore.SignalR.Server", false, false)] // 網頁每秒更新，會淹沒其他追蹤
     [InlineData("Other", false)]
-    public void Simulator_telemetry_is_collected(string name, bool collected)
+    public void Simulator_telemetry_is_collected(string name, bool collected, bool checkMeter = true)
     {
         var builder = Host.CreateApplicationBuilder();
         builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://127.0.0.1:1";
@@ -30,7 +31,7 @@ public sealed class ObservabilityTests
         using var meter = new Meter(name);
         using var source = new ActivitySource(name);
 
-        Assert.Equal(collected, meter.CreateCounter<long>("test").Enabled);
+        if (checkMeter) Assert.Equal(collected, meter.CreateCounter<long>("test").Enabled);
         Assert.Equal(collected, source.HasListeners());
     }
 }

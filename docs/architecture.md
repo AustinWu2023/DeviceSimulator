@@ -30,6 +30,7 @@
 | Telemetry | `DeviceSimulator.Telemetry/` | 設備數據（選用）：`PublishWorker` 每次發送後把數值放進佇列，背景寫入 InfluxDB 3，並提供趨勢查詢。沒有設定時不記錄 |
 | `UserManager` | `DeviceSimulator.Persistence/Accounts/UserManager.cs` | 登入、鎖定、修改密碼與帳號管理。帳號的規則寫在 `UserEntity`（充血模型） |
 | 登入與權限 | `SimulatorWeb/Accounts/` | Cookie 登入的設定；`Policies.cs` 是權限規則，頁面、API 與選單共用。設計見 [authentication-design.md](authentication-design.md) |
+| 內容記錄 | `SimulatorWeb/Observability/` | 選用，只在本機開發使用：把 AI 助理的對話、API 的內容與歷史查詢的條件寫進追蹤。見 [development.md](development.md#查看查詢與回傳的內容) |
 | AI 助理 | `SimulatorWeb/Assistant/` | 選用，只在本機使用：把問題交給 Ollama 的模型，由 `AssistantTools` 檢查權限後執行查詢，再整理成回答。只能查詢。設計見 [ai-assistant-design.md](ai-assistant-design.md) |
 | Web UI | `SimulatorWeb/Components/` | 戰情看板、MQTT 連線、ITRI CNC、CNC、PLC、電流環與上方選單的連線狀態每秒重新整理；生產紀錄每 10 秒，數據趨勢手動重新整理 |
 | REST API | `SimulatorWeb/Endpoints/` | FastEndpoints + Swagger，與 Web UI 共用同一個 DeviceManager / EnergyMeterManager / PlcManager，結果即時同步 |

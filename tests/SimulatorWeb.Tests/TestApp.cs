@@ -40,6 +40,9 @@ internal sealed class TestApp : WebApplicationFactory<Program>
 
     public ITelemetryQuery? Telemetry { get; init; }
 
+    /// <summary>把內容寫進追蹤</summary>
+    public bool CaptureContent { get; init; }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("MQTT:Host", "127.0.0.1");
@@ -52,6 +55,12 @@ internal sealed class TestApp : WebApplicationFactory<Program>
         builder.UseSetting("ConnectionStrings:DeviceSimulator", _connectionString);
         builder.UseSetting("Telemetry:Influx:Url", ""); // 不可寫入開發者自己設定的 InfluxDB
         builder.UseSetting("Assistant:Ollama:Url", Model is null ? "" : "http://127.0.0.1:1"); // 不可使用開發者自己的 Ollama
+        builder.UseSetting("Observability:CaptureContent", CaptureContent ? "true" : "false"); // 不可使用開發者自己的設定
+        if (CaptureContent)
+        {
+            builder.UseSetting("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1"); // 沒有接收端，結束時不等待
+            builder.UseSetting("OTEL_EXPORTER_OTLP_TIMEOUT", "100");
+        }
         builder.UseSetting("Database:SeedDemoData", SeedDemoData ? "true" : "false");
         builder.UseSetting("Storage:KeysDirectory", Path.Combine(_dataDirectory, "keys"));
         builder.UseSetting("Storage:BrokersFile", Path.Combine(_dataDirectory, "brokers.json"));
@@ -89,7 +98,7 @@ public abstract class ApiTest : IDisposable
     protected ApiTest()
     {
         DataDirectory = Directory.CreateTempSubdirectory("simulator-web-tests-").FullName;
-        _app = new TestApp(_connectionString, DataDirectory, _time) { Model = Model, Telemetry = Telemetry };
+        _app = new TestApp(_connectionString, DataDirectory, _time) { Model = Model, Telemetry = Telemetry, CaptureContent = CaptureContent };
         Http = SignInAsync("admin", firstTime: true).GetAwaiter().GetResult();
     }
 
@@ -103,13 +112,16 @@ public abstract class ApiTest : IDisposable
     /// <summary>需要設備數據的測試覆寫，null 代表沒有設定 InfluxDB</summary>
     protected virtual ITelemetryQuery? Telemetry => null;
 
+    /// <summary>需要把內容寫進追蹤的測試覆寫</summary>
+    protected virtual bool CaptureContent => false;
+
     protected void Advance(double seconds) => _time.Advance(seconds);
 
     /// <summary>重新啟動網站，保留資料庫</summary>
     protected void Restart()
     {
         _app.Dispose();
-        _app = new TestApp(_connectionString, DataDirectory, _time) { Model = Model, Telemetry = Telemetry };
+        _app = new TestApp(_connectionString, DataDirectory, _time) { Model = Model, Telemetry = Telemetry, CaptureContent = CaptureContent };
         Http = SignInAsync("admin").GetAwaiter().GetResult();
     }
 

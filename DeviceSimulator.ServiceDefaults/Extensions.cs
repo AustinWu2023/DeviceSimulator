@@ -43,10 +43,14 @@ public static class Extensions
             .WithTracing(tracing => tracing
                 .AddSource(builder.Environment.ApplicationName, PostgresTelemetry, SimulatorTelemetry)
                 .AddAspNetCoreInstrumentation(options =>
+                {
                     // 健康檢查會定期呼叫，不列入追蹤
                     options.Filter = context =>
                         !context.Request.Path.StartsWithSegments(HealthPath)
-                        && !context.Request.Path.StartsWithSegments(AlivePath)))
+                        && !context.Request.Path.StartsWithSegments(AlivePath);
+                    // 每個開啟的網頁每秒更新都會有一筆，會把其他追蹤淹沒
+                    options.EnableAspNetCoreSignalRSupport = false;
+                }))
             .UseOtlpExporter();
 
         return builder;
