@@ -1,9 +1,16 @@
 name: CI
 
+# 只改文件時不執行；同時改到其他檔案時照常執行
 on:
   push:
     branches: [main, dev]
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
   workflow_dispatch:
 
 permissions:
