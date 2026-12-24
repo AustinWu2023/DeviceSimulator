@@ -3,6 +3,8 @@ services:
     image: ${IMAGE_NAME:-mockcncserver}:${IMAGE_TAG:-dev}   # 由 Makefile 注入
     container_name: ${CONTAINER_NAME:-mockcnc}              # 由 Makefile 注入
     restart: unless-stopped
+    # 啟動失敗時（例如設定錯誤、連不上資料庫）程式才會真的結束。沒有它，.NET 是 1 號程序，會卡住並占滿 CPU
+    init: true
 
     # 各環境的 env_file 放在 override 檔（docker-compose.dev.yml）
     # env_file 與 environment 只放「共用的」再打開

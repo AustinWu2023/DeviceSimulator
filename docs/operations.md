@@ -33,6 +33,7 @@ ls Makefile Dockerfile docker-compose.yml
   | `mockcnc-postgres` | PostgreSQL：設備、電流環、CNC、PLC、自行新增的 MQTT 連線與帳號 | 全部清空，重新建立範例設備與預設帳號（密碼回到 `1234`） |
   | `mockcnc-data`（掛在 `/app/data`） | 加密 MQTT 密碼的金鑰、改用資料庫之前的 JSON 存檔 | 要重新輸入 MQTT 密碼，所有人要重新登入 |
 
+- 預設的 MQTT Broker 是一併啟動的 `mosquitto` 容器，允許匿名連線，沒有對外開放連接埠。查看訊息：`docker exec mockcnc-dev-mosquitto-1 mosquitto_sub -t '#' -v`。下游系統要接收資料時，請在「MQTT 連線」頁新增兩邊都連得到的 Broker。
 - PostgreSQL 沒有對外開放連接埠。查詢資料：`docker exec -it mockcnc-dev-postgres-1 psql -U device_simulator`。
 - 備份與還原見 [deploy.md](deploy.md#步驟-3檢查是否已有舊版本)。
 - 映像、容器、compose 專案與 volume 刻意沿用改名前的 `mockcnc` 名稱，避免已部署環境換到新的空 volume，請勿自行更改。
@@ -40,7 +41,7 @@ ls Makefile Dockerfile docker-compose.yml
 
 ## 設定
 
-設定來源依序為 `appsettings.json` → `appsettings.{環境}.json` → 環境變數（`envs/dev.env`），後者覆蓋前者。環境變數以兩個底線表示階層，例如 `MQTT__HOST`。
+設定來源依序為 `appsettings.json` → `appsettings.{環境}.json`（選用，目前沒有）→ 環境變數（`envs/dev.env`），後者覆蓋前者。環境變數以兩個底線表示階層，例如 `MQTT__HOST`。
 
 ```mermaid
 flowchart LR
@@ -50,7 +51,7 @@ flowchart LR
 
 | 設定 | 環境變數 | 預設值 | 說明 |
 |---|---|---|---|
-| `MQTT:Host` | `MQTT__HOST` | | 預設 MQTT 連線的主機 |
+| `MQTT:Host` | `MQTT__HOST` | `localhost`，部署時為 `mosquitto` | 預設 MQTT 連線的主機，必填。部署在容器時不可用 `localhost`，那是容器自己 |
 | `MQTT:Port` | `MQTT__PORT` | `1883` | |
 | `MQTT:Username` | `MQTT__USERNAME` | | |
 | `MQTT:Password` | `MQTT__PASSWORD` | | 明文，請勿外流 |
@@ -74,6 +75,7 @@ flowchart LR
 | `Storage:KeysDirectory` | `STORAGE__KEYSDIRECTORY` | `data/keys` | 加密 MQTT 密碼與登入 Cookie 的金鑰（相對於 `/app`） |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | 同左 | | OpenTelemetry 的接收位址。有設定時才會送出日誌、指標與追蹤（包含資料庫查詢的 SQL，不含參數的值）；用 Aspire 啟動時會自動帶入，部署時預設不啟用 |
 
+- `MQTT:Host`、`MQTT:Port` 與三個 `IntervalMs`（1000～3600000）在啟動時檢查，不正確就停止啟動，並在日誌說明原因。
 - 設定檔中的 MQTT 是**預設連線**，畫面與 API 都無法修改或刪除，要改請改設定後重啟。
 - 其他 MQTT 連線在「MQTT 連線」頁或 `/api/mqtt-brokers` 新增，存在資料庫，密碼會加密。
 - 資料庫密碼預設為 `device_simulator`，只有同一個 compose 的容器連得到。要更換請在**第一次啟動前**設定環境變數 `POSTGRES_PASSWORD`；資料庫建立後再改這個變數不會更新密碼，網站會連不上。

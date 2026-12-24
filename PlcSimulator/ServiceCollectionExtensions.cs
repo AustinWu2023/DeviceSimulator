@@ -12,7 +12,7 @@ public static class ServiceCollectionExtensions
     /// <summary>註冊 PLC 模擬（管理、背景發送），需先註冊 MQTT 連線管理與存檔</summary>
     public static IServiceCollection AddPlcSimulator(this IServiceCollection services, IConfiguration config)
     {
-        services.Configure<PlcOptions>(config.GetSection("Plc"));
+        services.AddIntervalOptions<PlcOptions>(config, "Plc", o => o.IntervalMs);
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<PlcManager>();

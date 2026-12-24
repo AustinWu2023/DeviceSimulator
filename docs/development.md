@@ -200,10 +200,10 @@ DeviceSimulator/                # 專案根目錄（Makefile / Dockerfile / comp
 ├─ Dockerfile
 ├─ Makefile
 ├─ docker-compose.yml           # 基底，共用設定（網站、PostgreSQL、volume）
-├─ docker-compose.dev.yml       # dev 覆蓋（port 9200、dev.env）
+├─ docker-compose.dev.yml       # dev 覆蓋（port 9200、dev.env、Mosquitto）
 ├─ SimulatorWeb/                # 啟動專案：Web UI、REST API
 │  ├─ envs/                     # 環境變數（dev.env）
-│  ├─ appsettings*.json
+│  ├─ appsettings.json
 │  ├─ Program.cs                # 註冊各模組、Blazor、FastEndpoints、Swagger
 │  ├─ Accounts/                 # Cookie 登入與權限規則（Policies.cs）
 │  ├─ Assistant/                # AI 助理：對話流程、查詢工具與防護（選用）
