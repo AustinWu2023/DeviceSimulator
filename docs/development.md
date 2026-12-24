@@ -70,6 +70,7 @@ dotnet user-secrets set "Assistant:Ollama:Url" "http://localhost:11434" --projec
 - `SimulatorWeb/data/` 有舊的 JSON 存檔時，會匯入第一個使用的資料庫並改名保留，之後不會再匯入其他資料庫。
 - 出現 `DNX could not restore or run aspire.cli` 時，代表 `PATH` 上的 `dotnet` 不是 .NET 10。
 - 儀表板的「追蹤」可以看到每次資料庫查詢的時間與 SQL（只有參數代號，沒有實際的值），「計量」可以看到資料庫連線數，以及 MQTT 發送次數、耗時與連線狀態（見 [operations.md](operations.md#指標)）。
+- 使用全新的資料庫第一次啟動時，`simulator-web` 會出現一個 `__EFMigrationsHistory` 的錯誤：EF Core 查詢時資料表還沒建立，之後會自動建立，可以忽略。
 - 使用 AI 助理時，「追蹤」中的 `assistant.question` 可以看到一次提問的時間花在排隊、模型還是查詢資料。
 - 新增指標或追蹤時，`Meter`、`ActivitySource` 的名稱以 `DeviceSimulator.` 開頭就會自動收集。標籤不要用設備 Id 或 Topic，設備多時資料量會暴增。
 - 網站的健康檢查不包含資料庫：資料庫短暫斷線時模擬與發送仍會繼續，請看 `postgres` 的狀態。

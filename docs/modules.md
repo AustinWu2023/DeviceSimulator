@@ -61,6 +61,7 @@
 - 發送間隔與 Topic 的規則用共用的 `PublishInterval`、`TopicPath`，不要重寫。
 - 頁面繼承 `LivePageBase`，就會每秒自動更新。
 - 沒有註冊 `IBrokerUsage` 時，使用中的 MQTT 連線會被誤刪。
+- 發送次數與耗時的指標由 `PublishWorker` 自動回報，以 `ModuleName` 區分模組，不用另外處理。啟用後再改名稱，既有的圖表會對不上，見 [operations.md](operations.md#指標)。
 - 要記錄每次發送的數值時，在發送工作（例：`EnergyMeterPublishJob`）覆寫 `GetTelemetry`，在 `TelemetryTables` 加上資料表名稱，並在 `TelemetryMetric` 列出可以畫圖的欄位；數據趨勢頁的清單也要加上新設備。欄位的型別決定後不能再改。
 - 設備有「一次生產」的概念時，參考 `DeviceManager` 覆寫 `ProductionOf` 並建立 `ProductionRecorder`，就會自動留下生產紀錄；同時在 `ProductionSourceType` 加上新的種類。
 - Manager 的建構式要用 `Restore` 還原存檔的設備，才會登記 Topic；一次發送多個 Topic 時要覆寫 `TopicsOf`，否則無法發現與其他模組重複的 Topic。
