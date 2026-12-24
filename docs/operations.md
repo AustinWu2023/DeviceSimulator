@@ -102,6 +102,8 @@ QoS 是 0，`success` 代表已經送出，不保證 Broker 已收到。
 | 名稱 | 種類 | 說明 |
 |---|---|---|
 | `gen_ai.client.operation.duration` | 指標 | 每次呼叫模型的秒數 |
+| `gen_ai.client.operation.time_to_first_chunk` | 指標 | 送出後到模型開始回應的秒數，第一次使用時會包含載入模型的時間 |
+| `gen_ai.client.operation.time_per_output_chunk` | 指標 | 開始回應後，每段輸出間隔的秒數 |
 | `gen_ai.client.token.usage` | 指標 | 輸入與輸出的 token 數，以 `gen_ai.token.type` 區分 |
 | `assistant.question` | 追蹤 | 一次提問的完整過程，底下有排隊（`assistant.queue`）、每次呼叫模型（`chat <模型>`）與查詢資料（`execute_tool <工具>`）的耗時 |
 
