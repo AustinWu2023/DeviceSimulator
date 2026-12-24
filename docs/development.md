@@ -191,6 +191,8 @@ ASSISTANT_TEST_URL=http://localhost:11434 dotnet test tests/SimulatorWeb.Tests \
 - 建置與測試：以 Release 建置整個方案並執行所有測試，測試結果與涵蓋率可在該次執行的 Artifacts 下載（保留 7 天）
 - 建置 Docker 映像：只確認能建置，不會推送
 
+只改 `docs/` 或 `README.md` 時不會執行，PR 上也不會出現檢查結果；同時改到其他檔案時照常執行全部工作。
+
 ## 專案結構
 
 ```
